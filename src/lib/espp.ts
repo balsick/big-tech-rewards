@@ -149,8 +149,11 @@ export const guaranteedFloor = (discount: number) =>
  */
 export function fxDayFor(purchase: string, plan: EsppPlan = ESPP_PLAN): string | null {
   const year = Number(purchase.slice(0, 4));
+  // `?? []` e non `plan.fxDays`: un piano che arriva da un salvataggio scritto
+  // prima che questo campo esistesse non ce l'ha, e qui un `.map()` su
+  // `undefined` non è un numero sbagliato — è la pagina che non si disegna.
   const candidati = [year - 1, year]
-    .flatMap((y) => plan.fxDays.map((md) => `${y}-${md}`))
+    .flatMap((y) => (plan.fxDays ?? []).map((md) => `${y}-${md}`))
     .filter((d) => d < purchase)
     .sort();
   return candidati.length ? candidati[candidati.length - 1] : null;

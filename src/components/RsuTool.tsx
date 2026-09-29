@@ -103,7 +103,10 @@ export default function RsuTool() {
     if (restored.current || !s0) return;
     restored.current = true;
     if (s0.oneOff) setOneOff(withUniqueIds(s0.oneOff));
-    if (s0.annual) setAnnual(s0.annual);
+    // Fuso sopra i valori di adesso e non preso intero: un salvataggio scritto
+    // prima di un campo nuovo lo riceverebbe `undefined`. È il difetto che
+    // sulla scheda ESPP ha fatto la pagina bianca.
+    if (s0.annual) setAnnual((a) => ({ ...a, ...s0.annual }));
     // Il formato vecchio: tutto fra le una tantum, e la regola spenta.
     if (!s0.oneOff && s0.grants) {
       setOneOff(withUniqueIds(s0.grants));

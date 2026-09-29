@@ -66,7 +66,17 @@ export default function EsppTool() {
   const s0 = saved?.data;
   const canSave = useMemo(() => available(), []);
 
-  const [plan, setPlan] = useState<EsppPlan>(s0?.plan ?? ESPP_PLAN);
+  // Un piano salvato è una **correzione** del piano di adesso, non un
+  // rimpiazzo, e la differenza è la pagina bianca del 29 settembre.
+  //
+  // Un salvataggio porta l'oggetto com'era il giorno in cui è stato scritto.
+  // Prendendolo intero, ogni campo aggiunto dopo arriva `undefined` — e
+  // `fxDays`, entrato venerdì, viene letto con un `.map()`: chiunque avesse
+  // mai premuto «salva» su questa scheda apriva il sito e trovava lo schermo
+  // del colore dello sfondo, perché l'eccezione uccide l'albero intero.
+  // Fondendolo sopra i valori di adesso, quello che il salvataggio conosce
+  // vince e il resto esiste comunque.
+  const [plan, setPlan] = useState<EsppPlan>(() => ({ ...ESPP_PLAN, ...s0?.plan }));
   const today = useMemo(() => todayISO(), []);
   const windows = useMemo(() => esppWindows(today, plan), [today, plan]);
 

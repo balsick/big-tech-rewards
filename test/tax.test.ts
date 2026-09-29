@@ -1182,3 +1182,18 @@ test("ESPP: il cambio si blocca il 15, non il giorno dell'acquisto", () => {
   // Un piano senza giorni dichiarati non ne inventa uno.
   assert.equal(fxDayFor("2026-10-01", { ...ESPP_PLAN, fxDays: [] }), null);
 });
+
+test("ESPP: un piano salvato prima che il campo esistesse non fa esplodere niente", () => {
+  // La pagina bianca del 29 settembre. Il salvataggio porta il piano com'era
+  // il giorno in cui è stato scritto, quindi senza `fxDays`; letto con un
+  // `.map()` l'eccezione non sbagliava un numero, spegneva l'app intera.
+  const vecchio = { ...ESPP_PLAN } as Partial<typeof ESPP_PLAN>;
+  delete vecchio.fxDays;
+  assert.doesNotThrow(() => fxDayFor("2026-10-01", vecchio as typeof ESPP_PLAN));
+  assert.equal(fxDayFor("2026-10-01", vecchio as typeof ESPP_PLAN), null);
+
+  // E la cura vera: fuso sopra i valori di adesso, il campo c'è di nuovo e la
+  // regola torna a rispondere. È così che un salvataggio va riletto.
+  const fuso = { ...ESPP_PLAN, ...vecchio };
+  assert.equal(fxDayFor("2026-10-01", fuso), "2026-09-15");
+});
