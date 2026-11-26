@@ -46,6 +46,12 @@ import {
 } from "../src/lib/rsu.ts";
 import { toField, parseNum, eur0, num, usd } from "../src/lib/format.ts";
 import { soloSeduteChiuse } from "../scripts/lib/sessione.mjs";
+import {
+  CAPITAL_GAIN_RATE,
+  normaliseSave,
+  walkPosition,
+  type UserEvent,
+} from "../src/lib/position.ts";
 
 const near = (a: number, b: number, eps = 0.01) =>
   assert.ok(Math.abs(a - b) < eps, `${a} != ${b} (tolerance ${eps})`);
@@ -1197,4 +1203,148 @@ test("ESPP: un piano salvato prima che il campo esistesse non fa esplodere nient
   // regola torna a rispondere. È così che un salvataggio va riletto.
   const fuso = { ...ESPP_PLAN, ...vecchio };
   assert.equal(fxDayFor("2026-10-01", fuso), "2026-09-15");
+});
+
+// ----------------------------------------------------------------- la posizione
+//
+// Prezzo 200 $, cambio 1,25 $ per euro: un'azione vale 160 €, conti tondi.
+const MESI = ["2026-10", "2026-11", "2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07"];
+const base = {
+  today: "2026-10-01",
+  months: MESI,
+  holding: { shares: 10, avgCostEur: 100 },
+  arrivals: [],
+  events: [] as UserEvent[],
+  price: 200,
+  fxRate: 1.25,
+};
+const mese = (r: ReturnType<typeof walkPosition>, ym: string) => r.months.find((m) => m.ym === ym)!;
+
+test("posizione: gli arrivi si sommano, e il costo è la media pesata", () => {
+  const r = walkPosition({ ...base, arrivals: [{ date: "2026-11-20", shares: 30, basisEur: 140 }] });
+  assert.equal(mese(r, "2026-10").shares, 10, "prima dell'arrivo c'è solo quello che avevi");
+  const nov = mese(r, "2026-11");
+  assert.equal(nov.shares, 40);
+  near(nov.avgCostEur, (10 * 100 + 30 * 140) / 40); // 130
+  assert.equal(nov.valueUsd, 40 * 200);
+  near(nov.valueEur, 40 * 160);
+});
+
+test("posizione: una vendita tassa il guadagno in euro, e lo paga a giugno dell'anno dopo", () => {
+  // 10 azioni a 100 € di costo, vendute a 200 $ = 160 € l'una: 600 € di guadagno.
+  const r = walkPosition({
+    ...base,
+    events: [{ id: "v", kind: "sale", date: "2026-11-10", shares: 10, priceUsd: null }],
+  });
+  const nov = mese(r, "2026-11");
+  assert.equal(nov.soldShares, 10);
+  assert.equal(nov.saleUsd, 2000);
+  near(nov.gainEur, 600);
+  assert.equal(nov.shares, 0);
+  assert.equal(nov.usdCash, 2000, "una vendita dà dollari, non euro");
+  near(r.realizedByYear[2026], 600);
+  // Niente trattenuto alla vendita: il 26% arriva a giugno 2027.
+  near(mese(r, "2027-06").capitalGainTax, 600 * CAPITAL_GAIN_RATE);
+  assert.equal(mese(r, "2027-06").capitalGainTaxYear, 2026);
+  assert.equal(nov.capitalGainTax, 0);
+});
+
+test("posizione: nello stesso anno una perdita compensa un guadagno", () => {
+  const r = walkPosition({
+    ...base,
+    holding: { shares: 20, avgCostEur: 100 },
+    events: [
+      // 10 a 160 € sul costo medio di 100: +600
+      { id: "a", kind: "sale", date: "2026-10-10", shares: 10, priceUsd: null },
+      // 10 a 50 $ = 40 €: −600
+      { id: "b", kind: "sale", date: "2026-12-10", shares: 10, priceUsd: 50 },
+    ],
+  });
+  near(r.realizedByYear[2026], 0);
+  assert.equal(mese(r, "2027-06").capitalGainTax, 0);
+});
+
+test("posizione: una vendita non vende azioni che devono ancora vestire", () => {
+  // Nel mese ce ne sono 10 prima del 20 e 40 dopo: il 10 se ne vendono 10.
+  const r = walkPosition({
+    ...base,
+    arrivals: [{ date: "2026-11-20", shares: 30, basisEur: 140 }],
+    events: [{ id: "v", kind: "sale", date: "2026-11-10", shares: 25, priceUsd: null }],
+  });
+  const nov = mese(r, "2026-11");
+  assert.equal(nov.soldShares, 10, "il 10 novembre le altre non ci sono ancora");
+  assert.equal(nov.shares, 30);
+});
+
+test("posizione: lo stesso giorno, prima arriva e poi si vende", () => {
+  const r = walkPosition({
+    ...base,
+    holding: { shares: 0, avgCostEur: 0 },
+    arrivals: [{ date: "2027-02-20", shares: 24, basisEur: 150 }],
+    events: [{ id: "v", kind: "sale", date: "2027-02-20", shares: 24, priceUsd: null }],
+  });
+  assert.equal(mese(r, "2027-02").soldShares, 24);
+  near(mese(r, "2027-02").gainEur, 24 * (160 - 150));
+});
+
+test("posizione: la conversione costa spread e commissione, e porta gli euro in banca", () => {
+  const r = walkPosition({
+    ...base,
+    events: [
+      { id: "v", kind: "sale", date: "2026-10-10", shares: 10, priceUsd: null },
+      // tutti i 2.000 $, 1% di spread e 25 $ di bonifico: arrivano 1.955 $ = 1.564 €
+      { id: "c", kind: "convert", date: "2026-10-20", usd: null, spreadPct: 1, feeUsd: 25 },
+    ],
+  });
+  const ott = mese(r, "2026-10");
+  assert.equal(ott.convertedUsd, 2000);
+  near(ott.convertedEur, 1955 / 1.25);
+  near(ott.convertCostEur, 45 / 1.25);
+  assert.equal(ott.usdCash, 0);
+});
+
+test("posizione: quello che non può succedere si dice, invece di sparire", () => {
+  const r = walkPosition({
+    ...base,
+    holding: { shares: 0, avgCostEur: 0 },
+    events: [
+      // prima di oggi: è già dentro le azioni che hai scritto
+      { id: "passata", kind: "sale", date: "2026-09-10", shares: 5, priceUsd: null },
+      // niente da vendere
+      { id: "vuota", kind: "sale", date: "2026-11-10", shares: 5, priceUsd: null },
+      // niente da convertire
+      { id: "secca", kind: "convert", date: "2026-11-20", usd: 1000, spreadPct: 1, feeUsd: 25 },
+    ],
+  });
+  assert.deepEqual(
+    r.skipped.map((x) => `${x.id}:${x.reason}`).sort(),
+    ["passata:beforeToday", "secca:noCash", "vuota:noShares"]
+  );
+});
+
+test("salvataggio del calendario: si ricostruisce, non si prende intero", () => {
+  // Il pezzo scritto per non rifare lo schermo beige: un salvataggio con
+  // campi mancanti, eventi rotti o di un tipo sconosciuto non fa cadere niente.
+  const letto = normaliseSave({
+    holding: { shares: 12 },
+    events: [
+      { id: "a", kind: "sale", date: "2026-11-10", shares: 3 },
+      { id: "b", kind: "convert", date: "2026-11-20" },
+      { id: "c", kind: "boh", date: "2026-11-20" },
+      { kind: "sale", date: "2026-11-10", shares: 3 },
+      "spazzatura",
+    ],
+  });
+  assert.deepEqual(letto.holding, { shares: 12, avgCostEur: 0 });
+  assert.equal(letto.events.length, 2, "tengo i due leggibili, butto gli altri");
+  assert.deepEqual(letto.events[0], { id: "a", kind: "sale", date: "2026-11-10", shares: 3, priceUsd: null });
+  const conv = letto.events[1];
+  assert.equal(conv.kind, "convert");
+  if (conv.kind === "convert") {
+    assert.equal(conv.usd, null, "senza importo: tutti i dollari");
+    assert.ok(conv.spreadPct > 0 && conv.feeUsd > 0, "i costi prendono il default, non zero");
+  }
+  assert.doesNotThrow(() => normaliseSave(null));
+  assert.doesNotThrow(() => normaliseSave("x"));
+  assert.deepEqual(normaliseSave(undefined).events, []);
 });

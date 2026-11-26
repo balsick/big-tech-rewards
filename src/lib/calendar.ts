@@ -1,5 +1,13 @@
 import { DEFAULT_REGIME, grossToNet, regimeForYear, type TaxRegime } from "./tax.ts";
 import { expectedContribution, simulateEspp, type EsppPlan } from "./espp.ts";
+import {
+  walkPosition,
+  type Arrival,
+  type Holding,
+  type PositionMonth,
+  type Skipped,
+  type UserEvent,
+} from "./position.ts";
 import type { Projection } from "./rsu.ts";
 
 // What each month actually looks like.
@@ -53,6 +61,8 @@ export interface CalendarMonth {
   /** what the month's shares are worth, in the currency they are quoted in */
   sharesUsd: number;
   sharesEur: number;
+  /** what you hold at the end of the month, and what you did with it */
+  position: PositionMonth;
 }
 
 export interface CalendarInput {
@@ -74,6 +84,15 @@ export interface CalendarInput {
   price: number;
   fxRate: number;
   regime?: TaxRegime;
+  /**
+   * The rate a purchase's contributions were converted at, when it is already
+   * known — the 15th before it. Absent, the purchase day's rate stands in.
+   */
+  fxContributionsFor?: (purchase: string) => number | undefined;
+  /** what you already hold today; nothing, if not given */
+  holding?: Holding;
+  /** your own sales and conversions */
+  events?: UserEvent[];
 }
 
 const ym = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
@@ -98,6 +117,8 @@ export interface Calendar {
   totalSharesEur: number;
   /** the lightest month in the bank, which is the one people want warning about */
   lightest: CalendarMonth | null;
+  /** events that did nothing, and why */
+  skipped: Skipped[];
 }
 
 export function buildCalendar(i: CalendarInput): Calendar {
@@ -132,9 +153,11 @@ export function buildCalendar(i: CalendarInput): Calendar {
     esppShares: 0,
     sharesUsd: 0,
     sharesEur: 0,
+    position: undefined as unknown as PositionMonth,
   });
 
   const months = new Map(keys.map((k) => [k, blank(k)]));
+  const arrivals: Arrival[] = [];
 
   // ---------------------------------------------------------------- the ESPP
   //
@@ -146,43 +169,44 @@ export function buildCalendar(i: CalendarInput): Calendar {
   if (i.espp && i.espp.pct > 0 && i.price > 0 && i.fxRate > 0) {
     const plan = i.espp.plan;
     const contributed = expectedContribution(i.salary, i.espp.pct, plan.months);
-    // One simulation per purchase YEAR: the shares and the refund do not
-    // depend on it, the tax on the discount does — an April 2027 purchase is
-    // taxed with the 2027 brackets.
-    const priceAtStart = i.espp.priceAtStart;
-    const results = new Map<number, ReturnType<typeof simulateEspp>>();
-    const resultFor = (year: number) => {
-      let r = results.get(year);
-      if (!r) {
-        r = simulateEspp(
-          {
-            salary: i.salary,
-            contributed,
-            priceAtStart,
-            priceAtPurchase: i.price,
-            fxRate: i.fxRate,
-            plan,
-          },
-          regimeForYear(i.regime, year)
-        );
-        results.set(year, r);
-      }
-      return r;
-    };
 
     // Every purchase day the plan has, across the years the calendar covers.
+    //
+    // One simulation **per purchase**, not one for all of them: each window
+    // converts its contributions on its own 15th, and the next one's is
+    // already a fact while the later ones are not. With a single result, every
+    // October would have been priced at the rate of the first. And the tax on
+    // the discount is that year's: an April 2027 purchase meets the 2027
+    // brackets.
     const firstYear = Number(keys[0].slice(0, 4));
     const lastYear = Number(keys[keys.length - 1].slice(0, 4));
     for (let y = firstYear - 1; y <= lastYear + 1; y++) {
       for (const md of plan.purchaseDays) {
         const purchase = `${y}-${md}`;
+        const result = simulateEspp(
+          {
+            salary: i.salary,
+            contributed,
+            priceAtStart: i.espp.priceAtStart,
+            priceAtPurchase: i.price,
+            fxRate: i.fxRate,
+            fxContributions: i.fxContributionsFor?.(purchase),
+            plan,
+          },
+          regimeForYear(i.regime, y)
+        );
         const key = monthOf(purchase);
         const m = months.get(key);
         if (m) {
-          const result = resultFor(y);
           m.esppTax += result.withheldOnPayslip;
           m.esppRefund += result.refunded;
           m.esppShares += result.shares;
+        }
+        // The shares become part of the pile, at the value they were taxed
+        // at as income: the market value on the purchase day, the discount
+        // having gone through the payslip already.
+        if (result.shares > 0) {
+          arrivals.push({ date: purchase, shares: result.shares, basisEur: perUnitEur });
         }
         // The deductions of the period that ENDS on this purchase day: the
         // `plan.months` months before it, the purchase month excluded.
@@ -233,6 +257,9 @@ export function buildCalendar(i: CalendarInput): Calendar {
       arrived.vestUnits += q.units;
       arrived.vestWithheld += q.sharesWithheld;
     }
+    // Into the pile at the value taxed as income at vest. The shares that
+    // were withheld never arrive, so neither does their basis.
+    if (q.netShares > 0) arrivals.push({ date: q.vestOn, shares: q.netShares, basisEur: perUnitEur });
     const settle = months.get(nextMonth(vestKey));
     if (settle) settle.rsuSettlement += q.payslipAdjustmentEur;
     // A settlement whose month falls outside the window is simply not shown;
@@ -241,11 +268,34 @@ export function buildCalendar(i: CalendarInput): Calendar {
     void inRange;
   }
 
+  // ---------------------------------------------------------------- the pile
+  const position = walkPosition({
+    today: i.today,
+    months: keys,
+    holding: i.holding ?? { shares: 0, avgCostEur: 0 },
+    arrivals,
+    events: i.events ?? [],
+    price: i.price,
+    fxRate: i.fxRate,
+  });
+  position.months.forEach((p) => {
+    months.get(p.ym)!.position = p;
+  });
+
   // ------------------------------------------------------------------ totals
   const out = keys.map((k) => {
     const m = months.get(k)!;
+    // A conversion lands in the bank; the tax on last year's gains leaves it.
+    // A sale does neither — it turns shares into dollars on the broker's
+    // account, which is precisely why it needs a conversion to reach home.
     m.net =
-      m.baseNet * m.payslips - m.esppContribution - m.esppTax + m.esppRefund - m.rsuSettlement;
+      m.baseNet * m.payslips -
+      m.esppContribution -
+      m.esppTax +
+      m.esppRefund -
+      m.rsuSettlement +
+      m.position.convertedEur -
+      m.position.capitalGainTax;
     const shares = m.rsuShares + m.esppShares;
     m.sharesUsd = shares * i.price;
     m.sharesEur = shares * perUnitEur;
@@ -261,6 +311,7 @@ export function buildCalendar(i: CalendarInput): Calendar {
     totalSharesUsd: withShares.reduce((s, m) => s + m.sharesUsd, 0),
     totalSharesEur: withShares.reduce((s, m) => s + m.sharesEur, 0),
     lightest: out.length ? out.reduce((a, b) => (b.net < a.net ? b : a)) : null,
+    skipped: position.skipped,
   };
 }
 

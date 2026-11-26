@@ -158,9 +158,20 @@ export default function EsppTool() {
   // Per una finestra il cui giorno di conversione deve ancora arrivare quel
   // tasso non esiste, e si ripiega sull'ultimo che c'è, dicendolo — la stessa
   // regola del prezzo d'acquisto.
+  //
+  // Questo è il cambio **dei contributi**: decide le azioni, quanto costano e lo
+  // spicciolo che torna. Quanto *valgono* in euro è un'altra domanda, e ha il
+  // suo cambio — quello del giorno dell'acquisto, o l'ultimo se l'acquisto
+  // deve ancora arrivare (`fxValue`). Per un pezzo li ha decisi tutti e due
+  // il cambio del 15, che per il valore non c'entra.
   const fxDay = fxDayFor(purchase, plan);
   const fxFixed = fxDay && fxDay <= today ? historyAt(fxDay) : null;
-  const defaultFx = fxFixed?.eurusd ?? quote?.eurusd ?? historyEnd?.eurusd ?? 1;
+  const fxValue =
+    (purchase > (quote?.date ?? "") ? quote?.eurusd : historyEnd?.eurusd) ??
+    quote?.eurusd ??
+    historyEnd?.eurusd ??
+    1;
+  const defaultFx = fxFixed?.eurusd ?? fxValue;
 
   const startPrice = typedStartPrice ?? defaultStart;
   const endPrice = typedEndPrice ?? defaultEnd;
@@ -173,11 +184,19 @@ export default function EsppTool() {
     () =>
       contribution > 0 && startPrice > 0 && endPrice > 0 && fx > 0 && salary > 0
         ? simulateEspp(
-            { salary, contributed: contribution, priceAtStart: startPrice, priceAtPurchase: endPrice, fxRate: fx, plan },
+            {
+              salary,
+              contributed: contribution,
+              priceAtStart: startPrice,
+              priceAtPurchase: endPrice,
+              fxRate: fxValue,
+              fxContributions: fx,
+              plan,
+            },
             regime
           )
         : null,
-    [salary, contribution, startPrice, endPrice, fx, plan, regime]
+    [salary, contribution, startPrice, endPrice, fx, fxValue, plan, regime]
   );
 
   const state: EsppState = {
@@ -439,7 +458,7 @@ export default function EsppTool() {
 
           <NumField
             lang={lang}
-            label={t.common.fx}
+            label={t.espp.fxContributions}
             dec={4}
             value={fx}
             onChange={setTypedFx}

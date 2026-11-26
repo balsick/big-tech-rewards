@@ -79,8 +79,27 @@ export interface EsppInput {
   contributed: number;
   priceAtStart: number; // USD per share
   priceAtPurchase: number; // USD per share, on purchase day
-  /** dollars per euro: euro are MULTIPLIED to become dollars */
+  /**
+   * Dollars per euro on the purchase day: what the shares are **worth** in
+   * euro. Euro are MULTIPLIED to become dollars.
+   */
   fxRate: number;
+  /**
+   * Dollars per euro on the day the contributions were converted — 15 March
+   * or 15 September (`fxDayFor`). What the contributions **buy**.
+   *
+   * Two rates, because they answer two questions. The conversion happens
+   * once, two weeks before the purchase, and decides how many dollars the
+   * deduction became: so it decides the shares, what they cost in euro and
+   * the change that comes back. What the shares are worth in euro is a
+   * different fact, on a different day. For a while this tool used the
+   * conversion rate for both, which valued the shares at a rate that had
+   * stopped applying to them a fortnight earlier.
+   *
+   * Absent, the purchase-day rate stands in for both, which is what this
+   * function did before the plan document said otherwise.
+   */
+  fxContributions?: number;
   plan: EsppPlan;
 }
 
@@ -173,16 +192,21 @@ export function simulateEspp(i: EsppInput, regime?: TaxRegime): EsppResult {
   // The plan cap cuts before buying: the part above it does not become shares,
   // it comes back on the payslip along with the change that did not make a
   // whole share.
-  const contributedBeforeCapUsd = i.contributed * i.fxRate;
+  // The contributions live at their own rate: they became dollars on the
+  // conversion day, and the change that did not buy a share goes back into
+  // euro at that same rate — the refund of excess withholding.
+  const fxIn = i.fxContributions && i.fxContributions > 0 ? i.fxContributions : i.fxRate;
+  const contributedBeforeCapUsd = i.contributed * fxIn;
   const cap = plan.maxUsd > 0 ? plan.maxUsd : Infinity;
   const contributedUsd = Math.min(contributedBeforeCapUsd, cap);
-  const aboveCap = i.fxRate > 0 ? Math.max(0, contributedBeforeCapUsd - contributedUsd) / i.fxRate : 0;
+  const aboveCap = fxIn > 0 ? Math.max(0, contributedBeforeCapUsd - contributedUsd) / fxIn : 0;
 
   const raw = purchasePrice > 0 ? contributedUsd / purchasePrice : 0;
   const shares = plan.fractionalShares ? Math.round(raw * 1e4) / 1e4 : Math.floor(raw);
 
-  const spent = i.fxRate > 0 ? (shares * purchasePrice) / i.fxRate : 0;
+  const spent = fxIn > 0 ? (shares * purchasePrice) / fxIn : 0;
   const refunded = i.contributed - spent;
+  // What they are worth is the purchase day's business, not the conversion's.
   const marketValue = i.fxRate > 0 ? (shares * i.priceAtPurchase) / i.fxRate : 0;
   const discountValue = Math.max(0, marketValue - spent);
 
