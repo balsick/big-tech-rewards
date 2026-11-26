@@ -296,7 +296,10 @@ button.btn.primary.guidami {
 
   .tabs-bar nav.tabs { padding: 0; }
 
-  .tabs-bar nav.tabs button { padding-bottom: 6px; }
+  /* Four tabs since the calendar left its flag: at 12px a side they come to
+     353px against the 343 a 375px phone leaves, and the last letter of
+     «Calendario» went under the edge. Two pixels less a side and they fit. */
+  .tabs-bar nav.tabs button { padding: 8px 10px 6px; }
 
   /* Only once the bar is compact, which is when the strip is narrow enough to
      scroll: a label gets cut at its left edge, and fading it says "there is
