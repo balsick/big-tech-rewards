@@ -11,18 +11,16 @@ import { alreadySeen, type Seed } from "./lib/guided.ts";
 import { useStore } from "./state/store.tsx";
 import { initialAnnual, initialOneOff } from "./lib/rsu.ts";
 import { todayISO } from "./lib/format.ts";
-import { flag } from "./lib/flags.ts";
+
+// The calendar spent its first weeks behind `?calendar=true`, reachable only by
+// whoever was building it. It is a tab like the others now: the month-by-month
+// view is the one that answers "what lands in my account and when", and keeping
+// it behind an address nobody types meant almost nobody saw it.
+const TABS: Tab[] = ["espp", "rsu", "total", "calendar"];
 
 export default function App() {
   const { t, setSalary, setEsppPct, setOneOff, setAnnual } = useStore();
   const [tab, setTab] = useState<Tab>("espp");
-  // The calendar is still being built: it exists for whoever puts
-  // `?calendar=true` in the address and for nobody else. Read once — a flag
-  // that could change under the app would be a second kind of state to reason
-  // about, for no benefit.
-  const [tabs] = useState<Tab[]>(() =>
-    flag("calendar") ? ["espp", "rsu", "total", "calendar"] : ["espp", "rsu", "total"]
-  );
   // Open on a first landing, and only then. Read once in the initialiser: in an
   // effect it would flash the page and then cover it.
   const [guided, setGuided] = useState(() => !alreadySeen());
@@ -50,7 +48,7 @@ export default function App() {
 
   return (
     <>
-      <Header tab={tab} setTab={setTab} tabs={tabs} onGuide={() => setGuided(true)} />
+      <Header tab={tab} setTab={setTab} tabs={TABS} onGuide={() => setGuided(true)} />
       <main className="wrap">
         <Disclaimer />
         <p className="note" style={{ maxWidth: "62ch" }}>

@@ -28,7 +28,7 @@ export default function Header({
 }: {
   tab: Tab;
   setTab: (t: Tab) => void;
-  /** which tabs exist — a feature still behind a flag is simply not in here */
+  /** which tabs exist, in the order they are shown */
   tabs: Tab[];
   onGuide: () => void;
 }) {
