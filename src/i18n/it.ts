@@ -24,8 +24,8 @@ export const it = {
     bonusHint: (amount: string) => `${amount} all’anno, sulla RAL attuale`,
     bonusWhy:
       "La percentuale di bonus è sul contratto e cambia con il ruolo e con l’anno: qui è un campo da sovrascrivere, non un valore che lo strumento dà per buono. Il bonus in denaro è reddito da lavoro come lo stipendio, quindi entra nello stesso calcolo e non in uno separato.",
-    answerGross: "Lordo in tre anni",
-    answerNet: "Netto in tre anni",
+    answerGross: (from: number, to: number) => `Lordo dal ${from} al ${to}`,
+    answerNet: (from: number, to: number) => `Netto dal ${from} al ${to}`,
     colYear: "Anno",
     colSalary: "RAL",
     colBonus: "Bonus",
@@ -38,7 +38,7 @@ export const it = {
     esppNote:
       "Dell’ESPP entra qui soltanto lo sconto, che è reddito da lavoro tassato in busta: due finestre l’anno, ai parametri della scheda ESPP. Il guadagno di mercato oltre lo sconto non è stipendio — è una posizione in azioni, e il suo valore lo decide la borsa.",
     rsuNote:
-      "Le RSU contano nell’anno in cui vestono, non in quello in cui sono assegnate: un’assegnazione di tre anni fa paga oggi, e quella di quest’anno pagherà nei prossimi tre.",
+      "Le RSU contano nell’anno in cui vestono, non in quello in cui sono assegnate: un’assegnazione di tre anni fa paga oggi, e quella di quest’anno pagherà nei prossimi tre. L’anno in corso c’è tutto: le azioni già vestite al valore del giorno in cui sono arrivate, le altre al prezzo di oggi.",
     rateNote:
       "L’aliquota media è il totale delle tasse diviso il lordo dell’anno, non l’aliquota marginale: la marginale si applica all’ultimo euro, questa a tutti.",
     variableShare: (p: string) => `${p} del totale è variabile`,

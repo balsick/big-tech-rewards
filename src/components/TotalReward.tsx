@@ -5,7 +5,7 @@ import Info from "./Info.tsx";
 import SaveToBrowser from "./SaveToBrowser.tsx";
 import { available, clear, read, write } from "../lib/storage.ts";
 import { eur0, num, pct, todayISO } from "../lib/format.ts";
-import { grossToNet, type TaxRegime } from "../lib/tax.ts";
+import { grossToNet } from "../lib/tax.ts";
 import { ESPP_PLAN, expectedContribution, simulateEspp } from "../lib/espp.ts";
 import { VESTING_CALENDAR, project, type Grant } from "../lib/rsu.ts";
 import { dividends, fmvAt, historyAt, loadQuote, type Quote } from "../lib/prices.ts";
@@ -92,14 +92,51 @@ export default function TotalReward() {
     [grants, quote, price]
   );
 
+  // The package is counted in calendar years, the current one included and
+  // **whole**: from 1 January, not from today.
+  //
+  // The RSU tab looks ahead and drops what has already vested, which is right
+  // for "what is still coming". Here it was wrong: once November's vest had
+  // gone, 2026 had nothing left to come and vanished from the table, while its
+  // salary and bonus were still being paid. A year's pay does not shrink as
+  // the year goes by.
+  const firstYear = Number(today.slice(0, 4));
+  const years = useMemo(
+    () => Array.from({ length: Math.round(horizonYears) + 1 }, (_, k) => firstYear + k),
+    [firstYear, horizonYears]
+  );
   const projection = useMemo(
     () =>
       project(
-        { grants: resolved, price, fxRate: fx, salary, today, horizonYears, calendar: VESTING_CALENDAR, performance, dividends },
+        {
+          grants: resolved,
+          price,
+          fxRate: fx,
+          salary,
+          today: `${firstYear}-01-01`,
+          horizonYears,
+          calendar: VESTING_CALENDAR,
+          performance,
+          dividends,
+        },
         regime
       ),
-    [resolved, price, fx, salary, today, horizonYears, regime, performance]
+    [resolved, price, fx, salary, firstYear, horizonYears, regime, performance]
   );
+
+  // What one share was worth as income. A vest already behind us is a fact:
+  // it was taxed at the plan's fair market value on its day, converted at that
+  // day's rate, and today's price has nothing to say about it. One still to
+  // come can only be priced at today's, like everywhere else in the tool.
+  const vestEur = useMemo(() => {
+    const now = fx > 0 ? price / fx : 0;
+    return (date: string) => {
+      if (date > today) return now;
+      const fmv = fmvAt(date, quote)?.price ?? price;
+      const rate = historyAt(date)?.eurusd ?? fx;
+      return rate > 0 ? fmv / rate : now;
+    };
+  }, [price, fx, today, quote]);
 
   // The ESPP discount for a whole year: two windows, each at the tab's
   // percentage. The reference and purchase prices are the ones available now —
@@ -117,25 +154,28 @@ export default function TotalReward() {
 
   const rows = useMemo<Row[]>(() => {
     const bonus = (salary * bonusPct) / 100;
-    return projection.years.map((y) => {
-      const extra = bonus + y.grossEur + esppYear;
-      const gross = salary + extra;
+    const byYear = new Map(projection.years.map((y) => [y.year, y]));
+    // Every year of the horizon gets a row, vests or not: a year with no
+    // shares still has a salary, and leaving it out read as a year off.
+    return years.map((year) => {
+      const rsu = (byYear.get(year)?.tranches ?? []).reduce((s, t) => s + t.units * vestEur(t.date), 0);
+      const gross = salary + bonus + rsu + esppYear;
       // One calculation on the whole year, not four separate ones: the rate the
       // RSUs pay depends on the bonus being there, which is the entire reason
       // this table cannot be four columns added up afterwards.
-      const net = grossToNet({ salary: gross }, regime as TaxRegime).net;
+      const net = grossToNet({ salary: gross }, regime).net;
       return {
-        year: y.year,
+        year,
         salary,
         bonus,
-        rsu: y.grossEur,
+        rsu,
         espp: esppYear,
         gross,
         net,
         rate: gross > 0 ? (gross - net) / gross : 0,
       };
     });
-  }, [projection, salary, bonusPct, esppYear, regime]);
+  }, [projection, years, salary, bonusPct, esppYear, regime, vestEur]);
 
   const totals = rows.reduce(
     (a, r) => ({
@@ -199,8 +239,8 @@ export default function TotalReward() {
           <Card>
             <Answer
               items={[
-                { name: t.total.answerGross, value: eur0(totals.gross, lang) },
-                { name: t.total.answerNet, value: eur0(totals.net, lang) },
+                { name: t.total.answerGross(years[0], years[years.length - 1]), value: eur0(totals.gross, lang) },
+                { name: t.total.answerNet(years[0], years[years.length - 1]), value: eur0(totals.net, lang) },
               ]}
             />
             <p className="note" style={{ marginTop: 14 }}>

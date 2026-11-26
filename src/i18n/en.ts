@@ -26,8 +26,8 @@ export const en: Dict = {
     bonusHint: (amount: string) => `${amount} a year, on the current salary`,
     bonusWhy:
       "The bonus percentage is in your contract and moves with role and year: here it is a field to overwrite, not a figure the tool takes on faith. A cash bonus is employment income like salary, so it goes into the same calculation rather than a separate one.",
-    answerGross: "Gross over three years",
-    answerNet: "Net over three years",
+    answerGross: (from: number, to: number) => `Gross ${from}–${to}`,
+    answerNet: (from: number, to: number) => `Net ${from}–${to}`,
     colYear: "Year",
     colSalary: "Salary",
     colBonus: "Bonus",
@@ -40,7 +40,7 @@ export const en: Dict = {
     esppNote:
       "Only the ESPP discount belongs here: it is employment income and it is taxed on the payslip — two windows a year, at the ESPP tab’s parameters. The market gain beyond the discount is not pay; it is a position in shares, and the market decides what it is worth.",
     rsuNote:
-      "RSUs count in the year they vest, not the year they are granted: an award from three years ago pays today, and this year’s will pay over the next three.",
+      "RSUs count in the year they vest, not the year they are granted: an award from three years ago pays today, and this year’s will pay over the next three. The current year is shown whole: shares already vested at their value on the day they arrived, the rest at today’s price.",
     rateNote:
       "The average rate is total tax over the year’s gross, not the marginal rate: the marginal one applies to the last euro, this one to all of them.",
     variableShare: (p: string) => `${p} of the total is variable`,
