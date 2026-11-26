@@ -3,9 +3,11 @@ import { Check, NumField, Segmented } from "./ui.tsx";
 import Info from "./Info.tsx";
 import { pct } from "../lib/format.ts";
 import {
+  INCOME_TAX_2027,
   MUNICIPAL_TURIN,
   REGIONAL_PIEDMONT,
   marginalRate,
+  regimeForYear,
   type Bracket,
   type Surtax,
   type TaxRegime,
@@ -105,7 +107,8 @@ export default function RegimeEditor({ salary }: { salary: number }) {
   // The one thing worth watching change while you touch a rate: the marginal
   // rate is the only number in this panel that reaches the two tools, so it
   // sits at the top and redraws on every keystroke.
-  const m = marginalRate({ salary }, 1000, regime);
+  // This year's: the one whose payslips you are reading now.
+  const m = marginalRate({ salary }, 1000, regimeForYear(regime, new Date().getFullYear()));
 
   return (
     <div>
@@ -164,6 +167,16 @@ export default function RegimeEditor({ salary }: { salary: number }) {
         onChange={(b) => patch({ brackets: b })}
       />
       <p className="hint">{t.tax.incomeTaxHint}</p>
+
+      {/* The 2027 table sits under the ordinary one rather than replacing it:
+          a projection crosses years, and 2026 income keeps its own brackets
+          while 2027 income meets these. */}
+      <BracketsEditor
+        title={t.tax.incomeTax2027}
+        brackets={regime.yearBrackets?.[2027] ?? INCOME_TAX_2027}
+        onChange={(b) => patch({ yearBrackets: { ...regime.yearBrackets, 2027: b } })}
+      />
+      <p className="hint">{t.tax.incomeTax2027Hint}</p>
 
       <h3>{t.tax.socialSecurity}</h3>
       <div className="grid2">

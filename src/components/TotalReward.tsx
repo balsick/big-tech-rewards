@@ -5,7 +5,7 @@ import Info from "./Info.tsx";
 import SaveToBrowser from "./SaveToBrowser.tsx";
 import { available, clear, read, write } from "../lib/storage.ts";
 import { eur0, num, pct, todayISO } from "../lib/format.ts";
-import { grossToNet } from "../lib/tax.ts";
+import { grossToNet, regimeForYear } from "../lib/tax.ts";
 import { ESPP_PLAN, expectedContribution, simulateEspp } from "../lib/espp.ts";
 import { VESTING_CALENDAR, project, type Grant } from "../lib/rsu.ts";
 import { dividends, fmvAt, historyAt, loadQuote, type Quote } from "../lib/prices.ts";
@@ -162,8 +162,9 @@ export default function TotalReward() {
       const gross = salary + bonus + rsu + esppYear;
       // One calculation on the whole year, not four separate ones: the rate the
       // RSUs pay depends on the bonus being there, which is the entire reason
-      // this table cannot be four columns added up afterwards.
-      const net = grossToNet({ salary: gross }, regime).net;
+      // this table cannot be four columns added up afterwards. And with that
+      // year's brackets — 2027 has its own.
+      const net = grossToNet({ salary: gross }, regimeForYear(regime, year)).net;
       return {
         year,
         salary,

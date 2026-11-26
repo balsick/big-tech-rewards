@@ -425,7 +425,10 @@ export const it = {
       "Sul margine si accavallano quattro cose: lo scaglione IRPEF, la detrazione da lavoro dipendente che si spegne fra 28.000 e 50.000, l’1% INPS sopra la prima fascia e gli scaglioni delle addizionali. Sommarle a mano è il conto che nessuno fa giusto — qui è calcolata per differenza.",
     incomeTax: "Scaglioni IRPEF",
     incomeTaxHint:
-      "Progressivi per scaglioni: chi supera i 28.000 non paga il 33% su tutto, lo paga sulla parte fra 28.000 e 50.000.",
+      "Progressivi per scaglioni: chi supera i 28.000 non paga il 33% su tutto, lo paga sulla parte fra 28.000 e 50.000. Valgono per il 2026 e, se lo sconto del 2027 non viene prorogato, di nuovo dal 2028.",
+    incomeTax2027: "Scaglioni IRPEF 2027",
+    incomeTax2027Hint:
+      "Il disegno di legge di bilancio 2027 porta il 33% fino a 55.000 euro, solo per il 2027: fino a 500 euro di IRPEF in meno l’anno. Il reddito del 2027 — stipendio, RSU che vestono, acquisti ESPP — si tassa con questi. La legge è ancora in Parlamento: se il testo approvato cambia, si corregge qui.",
     upTo: "fino a",
     over: "oltre",
     rate: "Aliquota",

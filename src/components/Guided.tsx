@@ -19,6 +19,7 @@ const ORIZZONTE = 3;
 import { dividends, fmvAt, historyAt, loadQuote, type Quote } from "../lib/prices.ts";
 import { markSeen, type Seed } from "../lib/guided.ts";
 import { DEFAULT_SALARY } from "../lib/meta.ts";
+import { regimeForYear } from "../lib/tax.ts";
 
 // The guided mode: two or three questions, then the answer.
 //
@@ -156,10 +157,11 @@ export default function Guided({
       startPrice > 0 && endPrice > 0 && fx > 0 && contributed > 0
         ? simulateEspp(
             { salary, contributed, priceAtStart: startPrice, priceAtPurchase: endPrice, fxRate: fx, plan: ESPP_PLAN },
-            regime
+            // the purchase's own year, whose brackets the discount meets
+            regimeForYear(regime, Number(window_.purchase.slice(0, 4)))
           )
         : null,
-    [salary, contributed, startPrice, endPrice, fx, regime]
+    [salary, contributed, startPrice, endPrice, fx, regime, window_]
   );
 
   /**

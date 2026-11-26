@@ -18,6 +18,7 @@ import {
   type EsppPlan,
 } from "../lib/espp.ts";
 import { historyAt, liveFxRate, loadQuote, type Quote } from "../lib/prices.ts";
+import { regimeForYear } from "../lib/tax.ts";
 import { available, clear, read, write } from "../lib/storage.ts";
 
 // The ESPP: what happens on purchase day, and how much the round trip returns.
@@ -48,7 +49,7 @@ export default function EsppTool() {
   const {
     t,
     lang,
-    regime,
+    regime: storeRegime,
     salary,
     setSalary,
     esppPct: percent,
@@ -85,6 +86,10 @@ export default function EsppTool() {
   // longer on offer, and selecting it would put the tool on dates nothing can
   // price.
   const purchase = esppPurchase ?? defaultWindow(today, plan).purchase;
+  // The discount is income of the year the purchase falls in, so it is taxed
+  // with that year's brackets: the window that buys in April 2027 meets 2027's.
+  const purchaseYear = Number(purchase.slice(0, 4));
+  const regime = useMemo(() => regimeForYear(storeRegime, purchaseYear), [storeRegime, purchaseYear]);
   const setPurchase = setEsppPurchase;
   const chosen = windows.find((w) => w.purchase === purchase) ?? defaultWindow(today, plan);
 

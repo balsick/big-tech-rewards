@@ -1,4 +1,4 @@
-import { grossToNet, marginalRate, type TaxRegime } from "./tax.ts";
+import { grossToNet, marginalRate, regimeForYear, type TaxRegime } from "./tax.ts";
 
 // RSUs: granted units that turn into shares a slice at a time.
 //
@@ -470,7 +470,11 @@ export function project(i: RsuInput, regime?: TaxRegime): Projection {
       const ofYear = upcoming.filter((t) => Number(t.date.slice(0, 4)) === year);
       const units = ofYear.reduce((s, t) => s + t.units, 0);
       const grossEur = units * perUnitEur;
-      const m = grossEur > 0 ? marginalRate({ salary: i.salary }, grossEur, regime) : { kept: 1, rate: 0 };
+      // Each year with its own brackets: a vest in 2027 is taxed with 2027's.
+      const m =
+        grossEur > 0
+          ? marginalRate({ salary: i.salary }, grossEur, regimeForYear(regime, year))
+          : { kept: 1, rate: 0 };
       // The withholding is at the flat supplemental rate, not at yours. That is
       // what decides how many shares are kept back — and therefore how many
       // arrive — while your own rate only decides the settlement afterwards.

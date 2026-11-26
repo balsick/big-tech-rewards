@@ -10,7 +10,11 @@
 // town are editable from the UI: local surtaxes are the only part of this
 // calculation that no national constant can guess.
 
-export const TAX_YEAR = 2026;
+/**
+ * The tax years the parameters below are written for: 2026, and 2027 as far as
+ * the budget bill goes (see `INCOME_TAX_2027`).
+ */
+export const TAX_YEARS = "2026–2027";
 
 // --------------------------------------------------------- social security
 
@@ -112,6 +116,24 @@ export function applyBrackets(amount: number, brackets: Bracket[]): number {
   return tax;
 }
 
+/**
+ * The 2027 brackets, from the 2027 budget bill (art. 9): the 33% bracket
+ * stretches from 50,000 to 55,000, so the slice in between pays 33% instead of
+ * 43% — at most 500 euro less a year. Credits are untouched.
+ *
+ * It is written **for 2027 only**: without an extension, 2028 goes back to the
+ * 2026 table, and so does this tool. A year with no table of its own reads the
+ * ordinary one, which is current law, not a guess about the next budget.
+ *
+ * Still a bill as of November 2026; if Parliament changes the figure, this is
+ * the one line to correct, and the table is editable from the UI meanwhile.
+ */
+export const INCOME_TAX_2027: Bracket[] = [
+  { upTo: 28000, rate: 23 },
+  { upTo: 55000, rate: 33 },
+  { upTo: null, rate: 43 },
+];
+
 export const grossIncomeTax = (amount: number, brackets = INCOME_TAX_2026) =>
   applyBrackets(amount, brackets);
 
@@ -209,7 +231,17 @@ export function surtax(amount: number, s: Surtax): number {
 // ------------------------------------------------------------ gross to net
 
 export interface TaxRegime {
+  /** the ordinary income tax brackets: every year without a table of its own */
   brackets: Bracket[];
+  /**
+   * Income tax brackets that replace `brackets` in one tax year.
+   *
+   * Income is taxed with the table of the year it lands in, and a projection
+   * runs across years: an RSU vesting in May 2027 meets the 2027 brackets even
+   * when you look at it in 2026. Optional because a regime saved before this
+   * field existed has none — `read` in the store fills it from the default.
+   */
+  yearBrackets?: Record<number, Bracket[]>;
   socialSecurity: SocialSecurityParams;
   regional: Surtax;
   municipal: Surtax;
@@ -219,11 +251,26 @@ export interface TaxRegime {
 
 export const DEFAULT_REGIME: TaxRegime = {
   brackets: INCOME_TAX_2026,
+  yearBrackets: { 2027: INCOME_TAX_2027 },
   socialSecurity: SOCIAL_SECURITY_2026,
   regional: REGIONAL_PIEDMONT,
   municipal: MUNICIPAL_TURIN,
   payPeriods: 14,
 };
+
+/**
+ * The regime as it applies to one tax year: the same in everything but the
+ * income tax brackets, which are that year's if it has its own.
+ *
+ * Every calculation that knows which year its income falls in goes through
+ * here, rather than each one looking the table up: four tools reading the same
+ * year two different ways is how a payslip and a total stop agreeing.
+ */
+export function regimeForYear(r: TaxRegime | undefined, year: number): TaxRegime {
+  const base = r ?? DEFAULT_REGIME;
+  const own = base.yearBrackets?.[year];
+  return own ? { ...base, brackets: own } : base;
+}
 
 export interface GrossPay {
   salary: number;

@@ -1,6 +1,6 @@
 import { useStore } from "../state/store.tsx";
 import { REPO } from "../lib/meta.ts";
-import { TAX_YEAR } from "../lib/tax.ts";
+import { TAX_YEARS } from "../lib/tax.ts";
 import { historyUpdated } from "../lib/prices.ts";
 
 // What is left at the foot of the page once the three statements moved to the
@@ -18,7 +18,7 @@ export default function Footer() {
             {t.footer.source}
           </a>
           <span>
-            {t.footer.taxYear}: {TAX_YEAR}
+            {t.footer.taxYear}: {TAX_YEARS}
           </span>
           <span className="tnum">{historyUpdated}</span>
         </div>

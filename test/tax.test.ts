@@ -271,11 +271,12 @@ test("RSU: the rate is computed on the year's total, not on the tranche", () => 
   const a27 = (p: typeof once) => p.years.find((a) => a.year === 2027)!;
   assert.ok(a27(twice).taxRate > a27(once).taxRate);
 
-  // Above 50,000 the brackets are exhausted and the margin is flat: the same
-  // calculation becomes linear again, and that is right — not a bug, the real
-  // curve.
-  const highOnce = project({ ...base, salary: 60000, grants: [one] });
-  const highTwice = project({ ...base, salary: 60000, grants: [one, two] });
+  // Above the top bracket the margin is flat: the same calculation becomes
+  // linear again, and that is right — not a bug, the real curve. The top
+  // bracket starts at 50,000 of taxable income, and at 55,000 in 2027: 65,000
+  // gross is about 58,500 taxable, above both.
+  const highOnce = project({ ...base, salary: 65000, grants: [one] });
+  const highTwice = project({ ...base, salary: 65000, grants: [one, two] });
   near(highTwice.totalNet, highOnce.totalNet * 2, 1);
 
   // The horizon runs to the end of a calendar year, so from mid-September 2026

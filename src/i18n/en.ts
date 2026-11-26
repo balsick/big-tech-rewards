@@ -427,7 +427,10 @@ export const en: Dict = {
       "Four things pile up at the margin: the income tax bracket, the employment tax credit phasing out between 28,000 and 50,000, the extra 1% of social security above the first band, and the surtax brackets. Adding them up by hand is the calculation nobody gets right — here it is computed by difference.",
     incomeTax: "Income tax brackets",
     incomeTaxHint:
-      "Progressive by bracket: someone above 28,000 does not pay 33% on everything, they pay it on the slice between 28,000 and 50,000.",
+      "Progressive by bracket: someone above 28,000 does not pay 33% on everything, they pay it on the slice between 28,000 and 50,000. They apply to 2026 and, unless the 2027 cut is extended, again from 2028.",
+    incomeTax2027: "2027 income tax brackets",
+    incomeTax2027Hint:
+      "The 2027 budget bill stretches the 33% bracket up to 55,000 euro, for 2027 only: up to 500 euro less income tax a year. Income that lands in 2027 — salary, vesting RSUs, ESPP purchases — is taxed with these. The bill is still before Parliament: if the final text differs, correct it here.",
     upTo: "up to",
     over: "above",
     rate: "Rate",

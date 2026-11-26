@@ -1,4 +1,4 @@
-import { grossToNet, type TaxRegime } from "./tax.ts";
+import { DEFAULT_REGIME, grossToNet, regimeForYear, type TaxRegime } from "./tax.ts";
 import { expectedContribution, simulateEspp, type EsppPlan } from "./espp.ts";
 import type { Projection } from "./rsu.ts";
 
@@ -101,9 +101,12 @@ export interface Calendar {
 }
 
 export function buildCalendar(i: CalendarInput): Calendar {
-  const regimeNet = grossToNet({ salary: i.salary }, i.regime);
-  const periods = Math.max(1, regimeNet.payPeriods);
-  const baseNet = regimeNet.net / periods;
+  const periods = Math.max(1, (i.regime ?? DEFAULT_REGIME).payPeriods);
+  // An ordinary payslip is the year's net over its payslips, and each year has
+  // its own: the 2027 brackets leave more on a January 2027 payslip than on a
+  // December 2026 one. The first month's year is the one the others are read
+  // against.
+  const baseNetOf = (year: number) => grossToNet({ salary: i.salary }, regimeForYear(i.regime, year)).net / periods;
   const extras = extraPayMonths(periods);
   const perUnitEur = i.fxRate > 0 ? i.price / i.fxRate : 0;
 
@@ -117,7 +120,7 @@ export function buildCalendar(i: CalendarInput): Calendar {
     year: Number(key.slice(0, 4)),
     month: Number(key.slice(5, 7)),
     payslips: extras.includes(Number(key.slice(5, 7))) ? 2 : 1,
-    baseNet,
+    baseNet: baseNetOf(Number(key.slice(0, 4))),
     esppContribution: 0,
     esppTax: 0,
     esppRefund: 0,
@@ -143,17 +146,29 @@ export function buildCalendar(i: CalendarInput): Calendar {
   if (i.espp && i.espp.pct > 0 && i.price > 0 && i.fxRate > 0) {
     const plan = i.espp.plan;
     const contributed = expectedContribution(i.salary, i.espp.pct, plan.months);
-    const result = simulateEspp(
-      {
-        salary: i.salary,
-        contributed,
-        priceAtStart: i.espp.priceAtStart,
-        priceAtPurchase: i.price,
-        fxRate: i.fxRate,
-        plan,
-      },
-      i.regime
-    );
+    // One simulation per purchase YEAR: the shares and the refund do not
+    // depend on it, the tax on the discount does — an April 2027 purchase is
+    // taxed with the 2027 brackets.
+    const priceAtStart = i.espp.priceAtStart;
+    const results = new Map<number, ReturnType<typeof simulateEspp>>();
+    const resultFor = (year: number) => {
+      let r = results.get(year);
+      if (!r) {
+        r = simulateEspp(
+          {
+            salary: i.salary,
+            contributed,
+            priceAtStart,
+            priceAtPurchase: i.price,
+            fxRate: i.fxRate,
+            plan,
+          },
+          regimeForYear(i.regime, year)
+        );
+        results.set(year, r);
+      }
+      return r;
+    };
 
     // Every purchase day the plan has, across the years the calendar covers.
     const firstYear = Number(keys[0].slice(0, 4));
@@ -164,6 +179,7 @@ export function buildCalendar(i: CalendarInput): Calendar {
         const key = monthOf(purchase);
         const m = months.get(key);
         if (m) {
+          const result = resultFor(y);
           m.esppTax += result.withheldOnPayslip;
           m.esppRefund += result.refunded;
           m.esppShares += result.shares;
@@ -239,7 +255,7 @@ export function buildCalendar(i: CalendarInput): Calendar {
   const withShares = out.filter((m) => m.rsuShares + m.esppShares > 0);
   return {
     months: out,
-    ordinaryNet: baseNet,
+    ordinaryNet: baseNetOf(Number(start.slice(0, 4))),
     totalRsuShares: out.reduce((s, m) => s + m.rsuShares, 0),
     totalEsppShares: out.reduce((s, m) => s + m.esppShares, 0),
     totalSharesUsd: withShares.reduce((s, m) => s + m.sharesUsd, 0),
