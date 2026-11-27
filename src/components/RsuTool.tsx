@@ -627,7 +627,11 @@ export default function RsuTool() {
                         }
                       />
                     );
-                    if (!granted) return [value, <div key={`${g.id}-units`} />];
+                    // The empty cell spans the three subgrid rows a field
+                    // takes (label, input, hint): a plain one took a single
+                    // row and pushed every later year half a row down.
+                    if (!granted)
+                      return [value, <div key={`${g.id}-units`} aria-hidden="true" style={{ gridRow: "span 3" }} />];
                     return [
                       value,
                       <NumField
