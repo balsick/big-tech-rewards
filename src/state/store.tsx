@@ -13,6 +13,7 @@ import { DICTIONARIES, initialLang, type Dict, type Lang } from "../i18n/index.t
 import { DEFAULT_REGIME, type TaxRegime } from "../lib/tax.ts";
 import { DEFAULT_BONUS_PCT, DEFAULT_ESPP_PCT, DEFAULT_SALARY } from "../lib/meta.ts";
 import type { EsppChange } from "../lib/espp.ts";
+import type { BonusYear } from "../lib/bonus.ts";
 import {
   expandAnnual,
   initialAnnual,
@@ -72,6 +73,9 @@ interface Store {
   /** the cash bonus, as a percentage of salary */
   bonusPct: number;
   setBonusPct: (v: number) => void;
+  /** the years whose cash bonus is not the target: the review's multipliers */
+  bonusYears: BonusYear[];
+  setBonusYears: Dispatch<SetStateAction<BonusYear[]>>;
   /** the share of pay put into the ESPP, before the first change below */
   esppPct: number;
   setEsppPct: (v: number) => void;
@@ -139,6 +143,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const [regime, setRegimeState] = useState<TaxRegime>(() => read(REGIME_KEY, DEFAULT_REGIME));
   const [salary, setSalary] = useState(DEFAULT_SALARY);
   const [bonusPct, setBonusPct] = useState(DEFAULT_BONUS_PCT);
+  const [bonusYears, setBonusYears] = useState<BonusYear[]>([]);
   const [esppPct, setEsppPct] = useState(DEFAULT_ESPP_PCT);
   const [esppChanges, setEsppChanges] = useState<EsppChange[]>([]);
   const [esppPurchase, setEsppPurchase] = useState<string | null>(null);
@@ -204,6 +209,8 @@ export function Provider({ children }: { children: ReactNode }) {
       setSalary,
       bonusPct,
       setBonusPct,
+      bonusYears,
+      setBonusYears,
       esppPct,
       setEsppPct,
       esppChanges,
@@ -230,6 +237,7 @@ export function Provider({ children }: { children: ReactNode }) {
       resetRegime,
       salary,
       bonusPct,
+      bonusYears,
       esppPct,
       esppChanges,
       esppPurchase,

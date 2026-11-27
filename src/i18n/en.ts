@@ -22,8 +22,16 @@ export const en: Dict = {
     title: "Total reward",
     intro:
       "Everything this job pays you in a year, in one place: salary, cash bonus, the shares that vest and the ESPP discount. The figures come from the other two tabs — what you type there shows up here.",
-    bonus: "Cash bonus",
-    bonusHint: (amount: string) => `${amount} a year, on the current salary`,
+    bonus: "Cash bonus, target",
+    bonusHint: (amount: string) => `${amount} a year on the current salary, before the review's multipliers`,
+    bonusYearsTitle: "Year by year",
+    bonusYearsHint:
+      "At the review the target is multiplied by how the company did, how you did and, in your first year, the share of the year you were there. Every year starts at 1: change the ones you know. A bonus sits in the year it is paid.",
+    factorCompany: "Company",
+    factorPersonal: "Personal",
+    factorProRata: "Pro rata",
+    bonusAtTarget: (pct: string, amount: string) => `at target: ${pct} of salary, ${amount}`,
+    bonusAdjusted: (formula: string, pct: string, amount: string) => `${formula} = ${pct} of salary, ${amount}`,
     bonusWhy:
       "The bonus percentage is in your contract and moves with role and year: here it is a field to overwrite, not a figure the tool takes on faith. A cash bonus is employment income like salary, so it goes into the same calculation rather than a separate one.",
     answerGross: (from: number, to: number) => `Gross ${from}–${to}`,
@@ -308,6 +316,10 @@ export const en: Dict = {
     yearGranted: (date: string) => `granted on ${date}`,
     yearExpected: (date: string) => `expected on ${date}`,
     yearReset: (target: string) => `back to the target (${target})`,
+    receivedUnits: "Shares received",
+    receivedEstimate: (price: string) => `estimated at ${price}, the mean of the 20 sessions before: if the letter says otherwise, type that`,
+    receivedTyped: "from the letter",
+    receivedReset: (n: string) => `back to the estimate (${n})`,
     removeGrant: "Remove",
     grantLabel: "Name",
     grantDate: "Grant date",
@@ -316,10 +328,6 @@ export const en: Dict = {
       "In dollars, the way they tell you: the units are the result, and they are set by the share price on the grant date. It also shows something you cannot see in share counts — two grants of the same amount made in different years are worth very different sums today.",
     grantValueHint: (units: string, price: string, date: string) =>
       `${units} units, at a ${price} fair market value · mean of the 20 sessions before ${date}`,
-    receivedUnits: "Shares received",
-    receivedEstimate: (price: string) => `estimated at ${price}, the mean of the 20 sessions before: if the letter says otherwise, type that`,
-    receivedTyped: "from the letter",
-    receivedReset: (n: string) => `back to the estimate (${n})`,
     grantValueHintRolling: (units: string, price: string) =>
       `${units} units, at an estimated ${price} fair market value · the date is in the future, so this is the mean of the last 20 known sessions`,
     fmvWhy:

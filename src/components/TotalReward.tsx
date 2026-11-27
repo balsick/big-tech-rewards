@@ -7,6 +7,15 @@ import { available, clear, read, write } from "../lib/storage.ts";
 import { eur0, num, pct, todayISO } from "../lib/format.ts";
 import { grossToNet, regimeForYear } from "../lib/tax.ts";
 import { ESPP_PLAN, esppDiscountForYear } from "../lib/espp.ts";
+import {
+  BONUS_FACTORS,
+  bonusFactor,
+  bonusPctFor,
+  normaliseBonusYears,
+  setBonusFactor,
+  type BonusFactor,
+  type BonusYear,
+} from "../lib/bonus.ts";
 import { VESTING_CALENDAR, project, type Grant } from "../lib/rsu.ts";
 import { dividends, fmvAt, historyAt, loadQuote, type Quote } from "../lib/prices.ts";
 
@@ -43,6 +52,11 @@ const KEY = "total";
  */
 interface TotalState {
   bonusPct: number;
+  /**
+   * Written only when a year has multipliers, so a save made before the field
+   * existed does not look unsaved the moment the page loads.
+   */
+  bonusYears?: BonusYear[];
 }
 
 interface Row {
@@ -57,8 +71,20 @@ interface Row {
 }
 
 export default function TotalReward() {
-  const { t, lang, regime, salary, bonusPct, setBonusPct, esppPct, esppChanges, grants, horizonYears } =
-    useStore();
+  const {
+    t,
+    lang,
+    regime,
+    salary,
+    bonusPct,
+    setBonusPct,
+    bonusYears,
+    setBonusYears,
+    esppPct,
+    esppChanges,
+    grants,
+    horizonYears,
+  } = useStore();
   const today = todayISO();
   const [quote, setQuote] = useState<Quote | null>(null);
 
@@ -73,7 +99,8 @@ export default function TotalReward() {
     if (restored.current || !s0) return;
     restored.current = true;
     if (typeof s0.bonusPct === "number") setBonusPct(s0.bonusPct);
-  }, [s0, setBonusPct]);
+    if (Array.isArray(s0.bonusYears)) setBonusYears(normaliseBonusYears(s0.bonusYears));
+  }, [s0, setBonusPct, setBonusYears]);
 
   useEffect(() => {
     let alive = true;
@@ -177,13 +204,14 @@ export default function TotalReward() {
     .join(" → ");
 
   const rows = useMemo<Row[]>(() => {
-    const bonus = (salary * bonusPct) / 100;
     const byYear = new Map(projection.years.map((y) => [y.year, y]));
     // Every year of the horizon gets a row, vests or not: a year with no
     // shares still has a salary, and leaving it out read as a year off.
     return years.map((year) => {
       const rsu = (byYear.get(year)?.tranches ?? []).reduce((s, t) => s + t.units * vestEur(t.date), 0);
       const esppYear = esppByYear.get(year) ?? 0;
+      // The target, times the multipliers of that year's review when known.
+      const bonus = (salary * bonusPctFor(bonusPct, bonusYears, year)) / 100;
       const gross = salary + bonus + rsu + esppYear;
       // One calculation on the whole year, not four separate ones: the rate the
       // RSUs pay depends on the bonus being there, which is the entire reason
@@ -201,7 +229,7 @@ export default function TotalReward() {
         rate: gross > 0 ? (gross - net) / gross : 0,
       };
     });
-  }, [projection, years, salary, bonusPct, esppByYear, regime, vestEur]);
+  }, [projection, years, salary, bonusPct, bonusYears, esppByYear, regime, vestEur]);
 
   const totals = rows.reduce(
     (a, r) => ({
@@ -212,7 +240,12 @@ export default function TotalReward() {
     { gross: 0, net: 0, variable: 0 }
   );
 
-  const state: TotalState = { bonusPct };
+  const state: TotalState = { bonusPct, ...(bonusYears.length ? { bonusYears } : {}) };
+  const factorLabel: Record<BonusFactor, string> = {
+    company: t.total.factorCompany,
+    personal: t.total.factorPersonal,
+    proRata: t.total.factorProRata,
+  };
   const dirty = JSON.stringify(state) !== JSON.stringify(saved?.data ?? null);
 
   return (
@@ -235,6 +268,50 @@ export default function TotalReward() {
               </Info>
             }
           />
+
+          {/* One row per year of the table, each at the target until its
+              review's multipliers are typed: a review pays target × company ×
+              personal × pro rata, and one percentage for every year cannot
+              say that. The same shape as the RSU table on the other tab. */}
+          <h4 style={{ margin: "16px 0 4px", fontSize: "var(--t-13)" }}>{t.total.bonusYearsTitle}</h4>
+          <p className="hint" style={{ marginTop: 0 }}>
+            {t.total.bonusYearsHint}
+          </p>
+          {years.map((year) => {
+            const row = bonusYears.find((y) => y.year === year);
+            const yearPct = bonusPctFor(bonusPct, bonusYears, year);
+            const amount = eur0((salary * yearPct) / 100, lang);
+            const factors = BONUS_FACTORS.filter((k) => row?.[k] !== undefined).map((k) => num(row![k]!, lang, 2));
+            return (
+              <div key={year} className="bonus-year">
+                <div className="bonus-year-head">
+                  <strong>{year}</strong>
+                  <span className="hint">
+                    {bonusFactor(row) === 1
+                      ? t.total.bonusAtTarget(`${num(bonusPct, lang, 1)}%`, amount)
+                      : t.total.bonusAdjusted(
+                          [`${num(bonusPct, lang, 1)}%`, ...factors].join(" × "),
+                          `${num(yearPct, lang, 2)}%`,
+                          amount
+                        )}
+                  </span>
+                </div>
+                <div className="bonus-factors">
+                  {BONUS_FACTORS.map((k) => (
+                    <NumField
+                      key={k}
+                      lang={lang}
+                      label={factorLabel[k]}
+                      suffix="×"
+                      dec={2}
+                      value={row?.[k] ?? 1}
+                      onChange={(v) => setBonusYears((ys) => setBonusFactor(ys, year, k, v))}
+                    />
+                  ))}
+                </div>
+              </div>
+            );
+          })}
           <ul className="lines" style={{ marginTop: 16 }}>
             <Line name={t.common.salary} value={eur0(salary, lang)} />
             <Line name={t.espp.contribution} value={esppPcts} />

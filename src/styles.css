@@ -857,6 +857,14 @@ button.info:hover { color: var(--accent-ink); border-color: var(--accent); }
 .espp-change .field { min-width: 0; }
 .espp-change .icon-btn { margin-bottom: 4px; }
 
+/* A year of the cash bonus: the result on one line, the three multipliers of
+   its review under it. Three narrow columns fit a phone because the values are
+   short ("0,74"); the labels are single words for the same reason. */
+.bonus-year { margin-top: 10px; }
+.bonus-year-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.bonus-factors { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
+.bonus-factors .field { min-width: 0; }
+
 ul.lines { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
 
 ul.lines li { display: flex; align-items: baseline; gap: 12px; font-size: var(--t-15); }

@@ -20,8 +20,16 @@ export const it = {
     title: "Total reward",
     intro:
       "Tutto quello che questo posto ti paga in un anno, messo insieme: la RAL, il bonus in denaro, le azioni che vestono e lo sconto dell’ESPP. Le voci arrivano dalle altre due schede — quello che scrivi lì si vede qui.",
-    bonus: "Bonus in denaro",
-    bonusHint: (amount: string) => `${amount} all’anno, sulla RAL attuale`,
+    bonus: "Bonus in denaro, target",
+    bonusHint: (amount: string) => `${amount} all’anno sulla RAL attuale, prima dei moltiplicatori della review`,
+    bonusYearsTitle: "Anno per anno",
+    bonusYearsHint:
+      "Alla review il target si moltiplica per il risultato dell’azienda, per il tuo e, nel primo anno, per la parte d’anno in cui c’eri. Ogni anno parte da 1: cambia quelli che conosci. Il bonus sta nell’anno in cui ti arriva.",
+    factorCompany: "Aziendale",
+    factorPersonal: "Personale",
+    factorProRata: "Pro rata",
+    bonusAtTarget: (pct: string, amount: string) => `al target: ${pct} della RAL, ${amount}`,
+    bonusAdjusted: (formula: string, pct: string, amount: string) => `${formula} = ${pct} della RAL, ${amount}`,
     bonusWhy:
       "La percentuale di bonus è sul contratto e cambia con il ruolo e con l’anno: qui è un campo da sovrascrivere, non un valore che lo strumento dà per buono. Il bonus in denaro è reddito da lavoro come lo stipendio, quindi entra nello stesso calcolo e non in uno separato.",
     answerGross: (from: number, to: number) => `Lordo dal ${from} al ${to}`,
@@ -305,6 +313,10 @@ export const it = {
     yearGranted: (date: string) => `assegnata il ${date}`,
     yearExpected: (date: string) => `prevista il ${date}`,
     yearReset: (target: string) => `torna al target (${target})`,
+    receivedUnits: "Azioni ricevute",
+    receivedEstimate: (price: string) => `stimate a ${price}, la media delle 20 sedute prima: se la lettera dice altro, scrivi quelle`,
+    receivedTyped: "dalla lettera",
+    receivedReset: (n: string) => `torna alla stima (${n})`,
     removeGrant: "Rimuovi",
     grantLabel: "Nome",
     grantDate: "Data del grant",
@@ -313,10 +325,6 @@ export const it = {
       "In dollari, come te lo comunicano: le unità sono il risultato, e le fissa il prezzo del giorno dell’assegnazione. È anche il modo di vedere una cosa che in azioni non si nota — due grant dello stesso importo assegnati in anni diversi oggi valgono cifre molto diverse.",
     grantValueHint: (units: string, price: string, date: string) =>
       `${units} unità, al fair market value di ${price} · media delle 20 sedute prima del ${date}`,
-    receivedUnits: "Azioni ricevute",
-    receivedEstimate: (price: string) => `stimate a ${price}, la media delle 20 sedute prima: se la lettera dice altro, scrivi quelle`,
-    receivedTyped: "dalla lettera",
-    receivedReset: (n: string) => `torna alla stima (${n})`,
     grantValueHintRolling: (units: string, price: string) =>
       `${units} unità, al fair market value stimato di ${price} · la data è futura, quindi è la media delle ultime 20 sedute note`,
     fmvWhy:
