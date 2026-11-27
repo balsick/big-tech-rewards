@@ -241,28 +241,26 @@ test("RSU per anno: le azioni ricevute passano dal salvataggio, e quelle rotte n
   assert.deepEqual(broken.byYear, [{ year: 2028, units: 12 }], "the target is not stored, the count is");
 });
 
-test("RSU per anno: l'assegnazione di novembre si prezza il 2, e fa le 368 azioni della lettera", () => {
+test("RSU per anno: l'assegnazione di novembre si prezza col FMV del primo del mese, e fa le 368 azioni della lettera", () => {
   // The fact: 65,000 dollars granted on 20 November 2026 arrived as 368 shares.
-  // The archive's fair market value of 2 November (the 20 sessions before it)
+  // The archive's fair market value of 1 November (the 20 sessions before it)
   // gives exactly that; the one of the 20th gives 380.
-  const nov2 = fmvAt("2026-11-02", null);
+  const nov1 = fmvAt("2026-11-01", null);
   const nov20 = fmvAt("2026-11-20", null);
-  assert.equal(nov2?.kind, "fmv");
-  assert.equal(nov2?.price, 176.8875);
-  assert.equal(Math.ceil(65000 / nov2!.price), 368);
+  assert.equal(nov1?.kind, "fmv");
+  assert.equal(nov1?.price, 176.8875);
+  assert.equal(Math.ceil(65000 / nov1!.price), 368);
   assert.equal(Math.ceil(65000 / nov20!.price), 380);
 
   const [g] = expandAnnual(setAnnualYear(target(), 2026, 65000), 2026);
   assert.equal(g.date, "2026-11-20", "dated the 20th: vesting counts from there");
-  assert.equal(g.priceDate, "2026-11-02", "priced on the 2nd");
+  assert.equal(g.priceDate, "2026-11-01", "priced at the first of its month");
   assert.equal(grantUnits({ ...g, priceAtGrant: fmvAt(g.priceDate!, null)!.price }), 368);
+  // The month follows the award day: moved to May, it is priced on 1 May.
+  assert.equal(expandAnnual({ ...target(), monthDay: "05-20" }, 2027)[0].priceDate, "2026-05-01");
 
-  // A save from before the field gets the 2nd, and a typed day survives.
-  const { priceMonthDay: _p, ...old } = target();
-  assert.equal(normaliseAnnual(old, target(), { untilYear: 2031 }).priceMonthDay, "11-02");
-  assert.equal(
-    normaliseAnnual({ ...target(), priceMonthDay: "11-03" }, target(), { untilYear: 2031 }).priceMonthDay,
-    "11-03"
-  );
-  assert.equal(normaliseAnnual({ ...target(), priceMonthDay: 1102 }, target(), { untilYear: 2031 }).priceMonthDay, "11-02");
+  // The welcome grant keeps its own day: that is what gives the 137 shares on
+  // the statement.
+  const feb20 = fmvAt("2026-02-20", null);
+  assert.equal(Math.ceil(20000 / feb20!.price), 137);
 });

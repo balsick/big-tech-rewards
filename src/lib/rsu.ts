@@ -26,10 +26,12 @@ export interface Grant {
    * grant day.
    *
    * The annual award is dated 20 November — the day vesting counts from — but
-   * its share count is fixed earlier: 65,000 dollars came out as 368 shares,
-   * which is the 20-session mean before **2 November** (176.8875), not the one
-   * before the 20th (171.145, 380 shares). The welcome grant, by contrast, is
-   * priced on its own day, and matches the statement that way.
+   * its share count comes from the fair market value of the **first day of the
+   * month**: 65,000 dollars came out as 368 shares, which is the 20-session
+   * mean before 1 November 2026 (176.8875), not the one before the 20th
+   * (171.145, 380 shares). The welcome grant is priced on its own day instead:
+   * that gives the 137 shares on the statement, while the first of February
+   * would give 122.
    */
   priceDate?: string;
   /**
@@ -657,10 +659,12 @@ export interface AnnualYear {
  */
 export interface AnnualPlan {
   enabled: boolean;
-  /** the day of the award, as `MM-DD`: the rule repeats it every year */
+  /**
+   * The day of the award, as `MM-DD`: the rule repeats it every year. Its
+   * month also sets the price — the fair market value of that month's first
+   * day (see `Grant.priceDate`).
+   */
   monthDay: string;
-  /** the day whose fair market value sets the share count, as `MM-DD` */
-  priceMonthDay: string;
   /** the first year it is awarded */
   fromYear: number;
   /** the target of your level: every year that is not in `byYear` is this */
@@ -741,7 +745,7 @@ export function expandAnnual(p: AnnualPlan, untilYear: number): GrantInput[] {
       id: `annual-${year}`,
       label: `Bonus ${year}`,
       date: `${year}-${p.monthDay}`,
-      priceDate: `${year}-${p.priceMonthDay}`,
+      priceDate: `${year}-${p.monthDay.slice(0, 2)}-01`,
       valueUsd: annualValueFor(p, year),
       ...(annualUnitsFor(p, year) !== undefined ? { units: annualUnitsFor(p, year) } : {}),
       schedule: p.schedule,
@@ -758,10 +762,6 @@ export function initialAnnual(today: string, valueUsd = 10000): AnnualPlan {
   return {
     enabled: true,
     monthDay: "11-20",
-    // Priced on 2 November and dated the 20th: what the 2026 award letter
-    // shows (see `Grant.priceDate`). Saves from before the field get it too,
-    // through `normaliseAnnual`'s base — it is a correction, not a preference.
-    priceMonthDay: "11-02",
     fromYear: Number(today.slice(0, 4)),
     valueUsd,
     schedule: "quarterly",
@@ -805,7 +805,6 @@ export function normaliseAnnual(
   const enabled = typeof r.enabled === "boolean" ? r.enabled : base.enabled;
   const isMonthDay = (v: unknown): v is string => typeof v === "string" && /^\d{2}-\d{2}$/.test(v);
   const monthDay = isMonthDay(r.monthDay) ? r.monthDay : base.monthDay;
-  const priceMonthDay = isMonthDay(r.priceMonthDay) ? r.priceMonthDay : base.priceMonthDay;
   const fromYear = isYear(r.fromYear) ? r.fromYear : base.fromYear;
   const valueUsd = isAmount(r.valueUsd) ? r.valueUsd : base.valueUsd;
   const schedule = SCHEDULES.includes(r.schedule as VestingSchedule) ? (r.schedule as VestingSchedule) : base.schedule;
@@ -847,7 +846,6 @@ export function normaliseAnnual(
   return {
     enabled,
     monthDay,
-    priceMonthDay,
     fromYear,
     valueUsd,
     schedule,
