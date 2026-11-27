@@ -125,8 +125,22 @@ export default function EsppTool() {
     if (typeof s0.percent === "number") setPercent(s0.percent);
     if (Array.isArray(s0.changes)) setChanges(normaliseChanges(s0.changes));
     // A window from an old save only counts if the plan still offers it.
-    if (s0.purchase && windows.some((w) => w.purchase === s0.purchase)) setEsppPurchase(s0.purchase);
-  }, [s0, setSalary, setPercent, setChanges, setEsppPurchase, windows]);
+    const savedWindow = windows.find((w) => w.purchase === s0.purchase);
+    if (savedWindow) setEsppPurchase(savedWindow.purchase);
+    // "In the plan since" is saved as `start` and was never read back, so a
+    // reload dropped it and the save looked changed straight away. Only an
+    // earlier enrolment is restored: `start` equal to the window's own start
+    // means "joined with this window", and pinning that date would carry it
+    // into later windows as an enrolment nobody chose.
+    if (
+      savedWindow &&
+      typeof s0.start === "string" &&
+      s0.start < savedWindow.start &&
+      enrolmentDates(savedWindow.start, plan).includes(s0.start)
+    ) {
+      setEnrolled(s0.start);
+    }
+  }, [s0, setSalary, setPercent, setChanges, setEsppPurchase, setEnrolled, windows, plan]);
   // The contribution follows the percentage until you overwrite it: two states
   // for one field would be two truths, so the computed one is the floor and the
   // typed one sits on top.
