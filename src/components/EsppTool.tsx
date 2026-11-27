@@ -4,17 +4,22 @@ import { Answer, Card, Check, Disclosure, Line, NumField, Select } from "./ui.ts
 import Info from "./Info.tsx";
 import SaveToBrowser from "./SaveToBrowser.tsx";
 import RegimeEditor from "./RegimeEditor.tsx";
-import { FlatLine } from "./Icons.tsx";
-import { dateShort, eur, eur0, num, pct, todayISO, usd } from "../lib/format.ts";
+import { Close, FlatLine, Plus } from "./Icons.tsx";
+import { dateShort, eur, eur0, monthYear, num, pct, todayISO, usd } from "../lib/format.ts";
 import {
   ESPP_PLAN,
   defaultWindow,
   enrolmentDates,
   esppWindows,
-  expectedContribution,
   fxDayFor,
   guaranteedFloor,
+  normaliseChanges,
+  pctFor,
+  setStartPct,
   simulateEspp,
+  windowContributions,
+  windowMonths,
+  type EsppChange,
   type EsppPlan,
 } from "../lib/espp.ts";
 import { historyAt, liveFxRate, loadQuote, type Quote } from "../lib/prices.ts";
@@ -38,6 +43,11 @@ interface EsppState {
   purchase: string;
   salary: number;
   percent: number;
+  /**
+   * Written only when there is at least one, so a save made before changes
+   * existed does not look unsaved the moment the page loads.
+   */
+  changes?: EsppChange[];
   contribution: number | null;
   priceAtStart: number | null;
   priceAtPurchase: number | null;
@@ -54,6 +64,8 @@ export default function EsppTool() {
     setSalary,
     esppPct: percent,
     setEsppPct: setPercent,
+    esppChanges: changes,
+    setEsppChanges: setChanges,
     esppPurchase,
     setEsppPurchase,
     esppEnrolled: enrolled,
@@ -111,9 +123,10 @@ export default function EsppTool() {
     restored.current = true;
     if (typeof s0.salary === "number") setSalary(s0.salary);
     if (typeof s0.percent === "number") setPercent(s0.percent);
+    if (Array.isArray(s0.changes)) setChanges(normaliseChanges(s0.changes));
     // A window from an old save only counts if the plan still offers it.
     if (s0.purchase && windows.some((w) => w.purchase === s0.purchase)) setEsppPurchase(s0.purchase);
-  }, [s0, setSalary, setPercent, setEsppPurchase, windows]);
+  }, [s0, setSalary, setPercent, setChanges, setEsppPurchase, windows]);
   // The contribution follows the percentage until you overwrite it: two states
   // for one field would be two truths, so the computed one is the floor and the
   // typed one sits on top.
@@ -177,8 +190,61 @@ export default function EsppTool() {
   const endPrice = typedEndPrice ?? defaultEnd;
   const fx = typedFx ?? defaultFx;
 
-  const expected = expectedContribution(salary, percent, plan.months);
-  const contribution = typedContribution ?? expected;
+  // The window's payslips, each with its percentage. The months come from the
+  // purchase day, like in the calendar, so the two cannot count a different
+  // six months for the same purchase.
+  const months = useMemo(() => windowMonths(purchase, plan.months), [purchase, plan.months]);
+  const firstMonth = months[0] ?? purchase.slice(0, 7);
+  const win = useMemo(
+    () =>
+      windowContributions({
+        salary,
+        pct: percent,
+        changes,
+        purchase,
+        months: plan.months,
+        payPeriods: storeRegime.payPeriods,
+      }),
+    [salary, percent, changes, purchase, plan.months, storeRegime.payPeriods]
+  );
+  // What the slider shows: the percentage of the window's first payslip,
+  // which a change made in an earlier window may already have moved.
+  const startPct = pctFor(percent, changes, firstMonth);
+  // Only the changes that fall inside this window are listed here: one on the
+  // first month is the slider itself, and one before it is where the slider's
+  // value comes from.
+  const inWindow = changes
+    .filter((c) => c.from > firstMonth && c.from <= months[months.length - 1])
+    .sort((a, b) => a.from.localeCompare(b.from));
+  const varies = win.months.some((m) => m.pct !== startPct);
+  const freeMonths = months.slice(1).filter((m) => !inWindow.some((c) => c.from === m));
+  const pctOptions = (current: number) =>
+    [...new Set([...STEPS.filter((p) => p <= plan.maxPct), current])]
+      .sort((a, b) => a - b)
+      .map((p) => ({ id: String(p), label: `${num(p, lang, 0)}%` }));
+  // Every edit to the percentages drops the hand-typed total, as the slider
+  // always did: a total that no longer follows them would hide the change
+  // just made.
+  const editChanges = (f: (cs: EsppChange[]) => EsppChange[]) => {
+    setChanges((cs) => normaliseChanges(f(cs)));
+    setTypedContribution(null);
+  };
+  const addChange = () => {
+    // The month you are most likely describing is this one, if the window
+    // has it; otherwise the first free one after the last change. And at the
+    // percentage already in force there, so the new line changes one number
+    // rather than asking for two.
+    const last = inWindow.length ? inWindow[inWindow.length - 1].from : firstMonth;
+    const thisMonth = today.slice(0, 7);
+    const at =
+      freeMonths.find((m) => m === thisMonth && m > last) ?? freeMonths.find((m) => m > last) ?? freeMonths[0];
+    if (!at) return;
+    editChanges((cs) => [...cs, { from: at, pct: pctFor(percent, cs, at) }]);
+  };
+
+  const contribution = typedContribution ?? win.total;
+  // "15% on 1 payslip, 11% on 6", in the order the percentages first appear.
+  const byPct = [...win.months.reduce((acc, m) => acc.set(m.pct, (acc.get(m.pct) ?? 0) + m.payslips), new Map<number, number>())];
 
   const result = useMemo(
     () =>
@@ -204,6 +270,7 @@ export default function EsppTool() {
     purchase,
     salary,
     percent,
+    ...(changes.length ? { changes } : {}),
     contribution: typedContribution,
     priceAtStart: typedStartPrice,
     priceAtPurchase: typedEndPrice,
@@ -267,7 +334,7 @@ export default function EsppTool() {
           quindi sta qui, davanti alla riga che il costo lo scompone, e non
           come sottotitolo di una cifra che non decompone. */}
       <p className="hint">
-        {t.espp.setAside(
+        {(varies ? t.espp.setAsideAverage : t.espp.setAside)(
           eur0(contribution / Math.max(1, plan.months), lang),
           plan.months,
           eur0(contribution, lang)
@@ -334,10 +401,10 @@ export default function EsppTool() {
           <h3>{t.espp.contribution}</h3>
           <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
             <span className="mid" style={{ fontSize: 26 }}>
-              {num(percent, lang, 0)}%
+              {num(startPct, lang, 0)}%
             </span>
             <span className="hint" style={{ margin: 0 }}>
-              {t.espp.contributionHint}
+              {inWindow.length ? t.espp.contributionFirst(monthYear(firstMonth, lang)) : t.espp.contributionHint}
             </span>
           </div>
           {/* A discrete slider: the steps are whole percentage points, because
@@ -347,10 +414,12 @@ export default function EsppTool() {
             min={1}
             max={plan.maxPct}
             step={1}
-            value={percent}
+            value={startPct}
             aria-label={t.espp.contribution}
             onChange={(ev) => {
-              setPercent(Number(ev.target.value));
+              const next = setStartPct(percent, changes, firstMonth, Number(ev.target.value));
+              setPercent(next.pct);
+              setChanges(next.changes);
               setTypedContribution(null);
             }}
           />
@@ -358,6 +427,61 @@ export default function EsppTool() {
             {STEPS.filter((p) => p <= plan.maxPct && (p === 1 || p % 5 === 0 || p === plan.maxPct)).map((p) => (
               <span key={p}>{p}%</span>
             ))}
+          </div>
+
+          {/* Changes along the way, as "from this month, this much": that is
+              how the plan's portal takes them, and one line covers every
+              payslip after it — the next windows included. */}
+          <div style={{ marginTop: 14 }}>
+            {/* A div around the popover and not an <h4> holding it: Info
+                renders a block, which a heading cannot contain. */}
+            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+              <h4 style={{ margin: 0, fontSize: "var(--t-13)" }}>{t.espp.changesTitle}</h4>
+              <Info label={t.common.whatIsThis}>
+                <p>{t.espp.changesWhy}</p>
+              </Info>
+            </div>
+            {inWindow.length === 0 ? (
+              <p className="hint" style={{ marginTop: 4 }}>
+                {t.espp.changesEmpty}
+              </p>
+            ) : (
+              inWindow.map((c) => (
+                <div key={c.from} className="espp-change">
+                  <Select<string>
+                    label={t.espp.changeFrom}
+                    value={c.from}
+                    onChange={(v) => editChanges((cs) => cs.map((x) => (x.from === c.from ? { ...x, from: v } : x)))}
+                    options={months
+                      .slice(1)
+                      .filter((m) => m === c.from || freeMonths.includes(m))
+                      .map((m) => ({ id: m, label: monthYear(m, lang) }))}
+                  />
+                  <Select<string>
+                    label={t.espp.changePct}
+                    value={String(c.pct)}
+                    onChange={(v) =>
+                      editChanges((cs) => cs.map((x) => (x.from === c.from ? { ...x, pct: Number(v) } : x)))
+                    }
+                    options={pctOptions(c.pct)}
+                  />
+                  <button
+                    className="icon-btn"
+                    type="button"
+                    aria-label={`${t.espp.changeRemove}: ${monthYear(c.from, lang)}`}
+                    onClick={() => editChanges((cs) => cs.filter((x) => x.from !== c.from))}
+                  >
+                    <Close />
+                  </button>
+                </div>
+              ))
+            )}
+            {freeMonths.length ? (
+              <button className="btn link" type="button" onClick={addChange}>
+                <Plus />
+                {t.espp.changeAdd}
+              </button>
+            ) : null}
           </div>
 
           {/* The free field is in **euro**, not in percent: the plan portal takes
@@ -373,9 +497,11 @@ export default function EsppTool() {
               value={contribution}
               onChange={setTypedContribution}
               hint={
-                typedContribution === null
-                  ? t.espp.savedHint(`${num(percent, lang, 0)}%`, plan.months)
-                  : t.espp.savedManual
+                typedContribution !== null
+                  ? t.espp.savedManual
+                  : varies
+                    ? t.espp.savedHintSteps(byPct.map(([p, n]) => t.espp.onPayslips(`${num(p, lang, 0)}%`, n)))
+                    : t.espp.savedHint(`${num(startPct, lang, 0)}%`, plan.months)
               }
             />
             {typedContribution !== null ? (

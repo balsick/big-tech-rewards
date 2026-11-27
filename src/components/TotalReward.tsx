@@ -6,7 +6,7 @@ import SaveToBrowser from "./SaveToBrowser.tsx";
 import { available, clear, read, write } from "../lib/storage.ts";
 import { eur0, num, pct, todayISO } from "../lib/format.ts";
 import { grossToNet, regimeForYear } from "../lib/tax.ts";
-import { ESPP_PLAN, expectedContribution, simulateEspp } from "../lib/espp.ts";
+import { ESPP_PLAN, esppDiscountForYear } from "../lib/espp.ts";
 import { VESTING_CALENDAR, project, type Grant } from "../lib/rsu.ts";
 import { dividends, fmvAt, historyAt, loadQuote, type Quote } from "../lib/prices.ts";
 
@@ -57,7 +57,7 @@ interface Row {
 }
 
 export default function TotalReward() {
-  const { t, lang, regime, salary, bonusPct, setBonusPct, esppPct, grants, performance, horizonYears } =
+  const { t, lang, regime, salary, bonusPct, setBonusPct, esppPct, esppChanges, grants, performance, horizonYears } =
     useStore();
   const today = todayISO();
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -138,19 +138,44 @@ export default function TotalReward() {
     };
   }, [price, fx, today, quote]);
 
-  // The ESPP discount for a whole year: two windows, each at the tab's
-  // percentage. The reference and purchase prices are the ones available now —
-  // a future window cannot have a real close, so this is the flat-price case,
-  // which is also the honest floor.
-  const esppYear = useMemo(() => {
-    const contributed = expectedContribution(salary, esppPct, ESPP_PLAN.months);
-    if (!(contributed > 0) || !(price > 0) || !(fx > 0)) return 0;
-    const one = simulateEspp(
-      { salary, contributed, priceAtStart: price, priceAtPurchase: price, fxRate: fx, plan: ESPP_PLAN },
-      regime
-    );
-    return one.discountValue * (ESPP_PLAN.purchaseDays.length || 2);
-  }, [salary, esppPct, price, fx, regime]);
+  // The ESPP discount year by year: the two purchases that fall in each year,
+  // each window with the percentages of its own payslips. The reference and
+  // purchase prices are the ones available now — a future window cannot have
+  // a real close, so this is the flat-price case, which is also the honest
+  // floor.
+  //
+  // Per year and no longer one figure for all of them: a percentage changed in
+  // November 2026 leaves 2026's two purchases as they were, touches April 2027
+  // for five payslips out of seven and everything after it in full. Without
+  // changes every year is the same number it was, two equal windows.
+  const esppByYear = useMemo(
+    () =>
+      new Map(
+        years.map((year) => [
+          year,
+          esppDiscountForYear(
+            {
+              salary,
+              pct: esppPct,
+              changes: esppChanges,
+              year,
+              plan: ESPP_PLAN,
+              price,
+              fxRate: fx,
+              payPeriods: regime.payPeriods,
+            },
+            regimeForYear(regime, year)
+          ),
+        ])
+      ),
+    [years, salary, esppPct, esppChanges, price, fx, regime]
+  );
+  // "15% → 11%": the percentages in the order they apply, so the line reads
+  // the same story the ESPP tab tells.
+  const esppPcts = [esppPct, ...[...esppChanges].sort((a, b) => a.from.localeCompare(b.from)).map((c) => c.pct)]
+    .filter((p, k, all) => k === 0 || p !== all[k - 1])
+    .map((p) => `${num(p, lang, 0)}%`)
+    .join(" → ");
 
   const rows = useMemo<Row[]>(() => {
     const bonus = (salary * bonusPct) / 100;
@@ -159,6 +184,7 @@ export default function TotalReward() {
     // shares still has a salary, and leaving it out read as a year off.
     return years.map((year) => {
       const rsu = (byYear.get(year)?.tranches ?? []).reduce((s, t) => s + t.units * vestEur(t.date), 0);
+      const esppYear = esppByYear.get(year) ?? 0;
       const gross = salary + bonus + rsu + esppYear;
       // One calculation on the whole year, not four separate ones: the rate the
       // RSUs pay depends on the bonus being there, which is the entire reason
@@ -176,7 +202,7 @@ export default function TotalReward() {
         rate: gross > 0 ? (gross - net) / gross : 0,
       };
     });
-  }, [projection, years, salary, bonusPct, esppYear, regime, vestEur]);
+  }, [projection, years, salary, bonusPct, esppByYear, regime, vestEur]);
 
   const totals = rows.reduce(
     (a, r) => ({
@@ -212,7 +238,7 @@ export default function TotalReward() {
           />
           <ul className="lines" style={{ marginTop: 16 }}>
             <Line name={t.common.salary} value={eur0(salary, lang)} />
-            <Line name={t.espp.contribution} value={`${num(esppPct, lang, 0)}%`} />
+            <Line name={t.espp.contribution} value={esppPcts} />
             <Line name={t.rsu.grants} value={num(grants.length, lang, 0)} />
             <Line name={t.rsu.performance} value={`${num(performance * 100, lang, 0)}%`} />
           </ul>

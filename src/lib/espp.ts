@@ -183,6 +183,219 @@ export function expectedContribution(salary: number, pct: number, months: number
   return (Math.max(0, salary) * Math.max(0, pct) * Math.max(0, months)) / (100 * 12);
 }
 
+/** A second payslip lands in these months, depending on how many the year has. */
+export const extraPayMonths = (payPeriods: number): number[] =>
+  payPeriods >= 14 ? [6, 12] : payPeriods >= 13 ? [12] : [];
+
+/**
+ * A change of contribution percentage: from this month's payslip on, this much.
+ *
+ * The plan lets you change the percentage in the middle of a window, and the
+ * new one applies from that payslip until you change it again — across
+ * windows too, since nobody re-enrols every six months. So a change is a step
+ * with a starting month, not a percentage per payslip: "from November, 11%"
+ * is one line, where six payslips at 11% would be six lines saying the same
+ * thing, and a seventh forgotten in the next window.
+ */
+export interface EsppChange {
+  /** the first month whose payslips carry the new percentage, "YYYY-MM" */
+  from: string;
+  pct: number;
+}
+
+/** The percentage withheld from a month's payslips: the last change before it, or the base. */
+export function pctFor(base: number, changes: readonly EsppChange[] | undefined, ym: string): number {
+  let out = base;
+  let at = "";
+  // Not assuming the list is sorted: it arrives from the UI and from saves.
+  for (const c of changes ?? []) {
+    if (c.from <= ym && c.from >= at) {
+      out = c.pct;
+      at = c.from;
+    }
+  }
+  return out;
+}
+
+/**
+ * The changes read back from a save, or from anything else that might not be
+ * one.
+ *
+ * Rebuilt field by field rather than trusted whole — the beige-screen lesson
+ * (see `normaliseSave` in `position.ts`). A save written before this field
+ * existed has nothing here and gets an empty list; an entry whose month is not
+ * a month, or whose percentage is not a number, is dropped rather than left to
+ * reach a comparison that would quietly never match. Two changes on the same
+ * month keep the later one, which is what typing over it means.
+ */
+export function normaliseChanges(raw: unknown): EsppChange[] {
+  if (!Array.isArray(raw)) return [];
+  const byMonth = new Map<string, number>();
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const { from, pct } = x as Record<string, unknown>;
+    if (typeof from !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(from)) continue;
+    if (typeof pct !== "number" || !Number.isFinite(pct)) continue;
+    byMonth.set(from, Math.max(0, Math.min(100, pct)));
+  }
+  return [...byMonth]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([from, pct]) => ({ from, pct }));
+}
+
+const ymOf = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+/** The months a window deducts from: the `months` before the purchase month, oldest first. */
+export function windowMonths(purchase: string, months: number): string[] {
+  let y = Number(purchase.slice(0, 4));
+  let m = Number(purchase.slice(5, 7));
+  const out: string[] = [];
+  for (let k = 0; k < Math.max(0, months); k++) {
+    m -= 1;
+    if (m === 0) {
+      m = 12;
+      y -= 1;
+    }
+    out.unshift(ymOf(y, m));
+  }
+  return out;
+}
+
+export interface ContributionMonth {
+  /** "2026-11" */
+  ym: string;
+  /** 1, or 2 in a month that carries an extra payment */
+  payslips: number;
+  /** the percentage withheld from that month's payslips */
+  pct: number;
+  /** euro withheld that month, every payslip of it */
+  amount: number;
+}
+
+/**
+ * What one window sets aside, payslip by payslip.
+ *
+ * The percentage comes off every payslip — the thirteenth and fourteenth
+ * included — so a change in the middle of a window weighs as many payslips as
+ * it covers: 15% on October and 11% on the six that follow (November,
+ * December twice, January to March) is salary/14 × (0.15 + 6 × 0.11), not
+ * the average of the two percentages.
+ *
+ * Each payslip's share is the window's total at that payslip's percentage,
+ * spread over the window's payslips. On fourteen payslips that is exactly
+ * salary/14 × percentage, since a six-month window holds one of the two extra
+ * payments; it is written this way so that a window without changes gives
+ * back `expectedContribution` to the last digit — the figure the tab, the
+ * calendar and the total reward all showed before changes existed, and which
+ * a window without them must keep showing.
+ */
+export function windowContributions(i: {
+  salary: number;
+  /** the percentage before the first change */
+  pct: number;
+  changes?: readonly EsppChange[];
+  /** the purchase day, ISO: the window is the months before it */
+  purchase: string;
+  /** the plan's accumulation period */
+  months: number;
+  payPeriods: number;
+}): { months: ContributionMonth[]; total: number } {
+  const extras = extraPayMonths(i.payPeriods);
+  const window = windowMonths(i.purchase, i.months).map((ym) => ({
+    ym,
+    payslips: extras.includes(Number(ym.slice(5, 7))) ? 2 : 1,
+    pct: pctFor(i.pct, i.changes, ym),
+  }));
+  // Counted over the WHOLE window, so a month carries what its own payslips
+  // carry wherever the calendar happens to cut the window for display.
+  const payslips = window.reduce((s, w) => s + w.payslips, 0);
+  const months = window.map((w) => ({
+    ...w,
+    amount: payslips > 0 ? (expectedContribution(i.salary, w.pct, i.months) / payslips) * w.payslips : 0,
+  }));
+  const flat = months.every((w) => w.pct === months[0].pct);
+  const total =
+    months.length === 0
+      ? 0
+      : flat
+        ? expectedContribution(i.salary, months[0].pct, i.months)
+        : months.reduce((s, w) => s + w.amount, 0);
+  return { months, total };
+}
+
+/**
+ * The percentage a window starts at, set from that window.
+ *
+ * The slider shows the percentage of the window's first payslip, which is the
+ * base only until a change has happened. A window that opens after "from
+ * November, 11%" starts at 11%, and a slider showing the base 15% there would
+ * describe a payslip nobody receives. So moving it writes where that first
+ * percentage comes from: the base, if no change precedes the window, or a
+ * change on the window's first month otherwise — which leaves the windows
+ * before it exactly as they were.
+ */
+export function setStartPct(
+  base: number,
+  changes: readonly EsppChange[],
+  firstMonth: string,
+  pct: number
+): { pct: number; changes: EsppChange[] } {
+  if (!changes.some((c) => c.from <= firstMonth)) return { pct, changes: [...changes] };
+  return {
+    pct: base,
+    changes: normaliseChanges([...changes.filter((c) => c.from !== firstMonth), { from: firstMonth, pct }]),
+  };
+}
+
+/**
+ * The ESPP discount of one calendar year: the purchases that fall in it, each
+ * window with the percentages of its own payslips.
+ *
+ * At a flat price — today's as both the reference and the purchase price —
+ * because a future window has no real close; that is also the plan's floor.
+ * The discount is what the total reward counts as pay: the gain on top of it
+ * is a position in shares, not salary.
+ */
+export function esppDiscountForYear(
+  i: {
+    salary: number;
+    pct: number;
+    changes?: readonly EsppChange[];
+    year: number;
+    plan: EsppPlan;
+    price: number;
+    fxRate: number;
+    payPeriods: number;
+  },
+  regime?: TaxRegime
+): number {
+  if (!(i.price > 0) || !(i.fxRate > 0)) return 0;
+  let sum = 0;
+  for (const md of i.plan.purchaseDays ?? []) {
+    const { total } = windowContributions({
+      salary: i.salary,
+      pct: i.pct,
+      changes: i.changes,
+      purchase: `${i.year}-${md}`,
+      months: i.plan.months,
+      payPeriods: i.payPeriods,
+    });
+    if (!(total > 0)) continue;
+    sum += simulateEspp(
+      {
+        salary: i.salary,
+        contributed: total,
+        priceAtStart: i.price,
+        priceAtPurchase: i.price,
+        fxRate: i.fxRate,
+        plan: i.plan,
+      },
+      regime
+    ).discountValue;
+  }
+  return sum;
+}
+
 export function simulateEspp(i: EsppInput, regime?: TaxRegime): EsppResult {
   const { plan } = i;
   const months = plan.months > 0 ? plan.months : 6;

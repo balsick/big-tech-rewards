@@ -19,7 +19,7 @@ import { todayISO } from "./lib/format.ts";
 const TABS: Tab[] = ["espp", "rsu", "total", "calendar"];
 
 export default function App() {
-  const { t, setSalary, setEsppPct, setOneOff, setAnnual } = useStore();
+  const { t, setSalary, setEsppPct, setEsppChanges, setOneOff, setAnnual } = useStore();
   const [tab, setTab] = useState<Tab>("espp");
   // Open on a first landing, and only then. Read once in the initialiser: in an
   // effect it would flash the page and then cover it.
@@ -35,7 +35,13 @@ export default function App() {
   // not just the one you picked.
   const finish = (s: Seed) => {
     setSalary(s.salary);
-    if (s.tool === "espp") setEsppPct(s.percent);
+    if (s.tool === "espp") {
+      // The walkthrough asks for one percentage and shows its result with that
+      // one alone: changes left over from before would make the tab disagree
+      // with the number the walkthrough just gave.
+      setEsppPct(s.percent);
+      setEsppChanges([]);
+    }
     else {
       // Il welcome è una cosa sola, con la sua data; il bonus è una regola che
       // si ripete. Prima erano tutti e due righe, e il secondo ne era tre.

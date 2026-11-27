@@ -1,5 +1,11 @@
 import { DEFAULT_REGIME, grossToNet, regimeForYear, type TaxRegime } from "./tax.ts";
-import { expectedContribution, simulateEspp, type EsppPlan } from "./espp.ts";
+import {
+  extraPayMonths,
+  simulateEspp,
+  windowContributions,
+  type EsppChange,
+  type EsppPlan,
+} from "./espp.ts";
 import {
   walkPosition,
   type Arrival,
@@ -24,9 +30,9 @@ import type { Projection } from "./rsu.ts";
 // the month you buy is a bad month, when it is the month you were paid the
 // most — just not in euro.
 
-/** A second payslip lands in these months, depending on how many the year has. */
-export const extraPayMonths = (payPeriods: number): number[] =>
-  payPeriods >= 14 ? [6, 12] : payPeriods >= 13 ? [12] : [];
+// It moved next to the ESPP windows, which count payslips with it; still
+// exported from here, where the calendar's readers have always found it.
+export { extraPayMonths };
 
 export interface CalendarMonth {
   /** "2026-10" */
@@ -73,7 +79,10 @@ export interface CalendarInput {
   months: number;
   /** null when not in the plan */
   espp: {
+    /** the percentage before the first change */
     pct: number;
+    /** "from this month, this much": the same list the ESPP tab edits */
+    changes?: EsppChange[];
     plan: EsppPlan;
     /** the reference price the lookback uses: the close on the day you joined */
     priceAtStart: number;
@@ -166,9 +175,9 @@ export function buildCalendar(i: CalendarInput): Calendar {
   // tax on what you just bought and the first deduction of the period that has
   // just started. That is the month people are not expecting, and it is not an
   // edge case — it is every April and every October for anyone who stays in.
-  if (i.espp && i.espp.pct > 0 && i.price > 0 && i.fxRate > 0) {
+  const esppOn = i.espp && (i.espp.pct > 0 || (i.espp.changes ?? []).some((c) => c.pct > 0));
+  if (i.espp && esppOn && i.price > 0 && i.fxRate > 0) {
     const plan = i.espp.plan;
-    const contributed = expectedContribution(i.salary, i.espp.pct, plan.months);
 
     // Every purchase day the plan has, across the years the calendar covers.
     //
@@ -178,15 +187,38 @@ export function buildCalendar(i: CalendarInput): Calendar {
     // October would have been priced at the rate of the first. And the tax on
     // the discount is that year's: an April 2027 purchase meets the 2027
     // brackets.
+    //
+    // And each window sets aside what its own payslips did: a percentage
+    // changed in November weighs on the April purchase for five months of
+    // six, and on every window after it in full. One figure for all windows
+    // was right only while the percentage could not change.
     const firstYear = Number(keys[0].slice(0, 4));
     const lastYear = Number(keys[keys.length - 1].slice(0, 4));
     for (let y = firstYear - 1; y <= lastYear + 1; y++) {
       for (const md of plan.purchaseDays) {
         const purchase = `${y}-${md}`;
+        // The deductions of the period that ENDS on this purchase day: the
+        // `plan.months` months before it, the purchase month excluded.
+        //
+        // The percentage is taken from every PAYSLIP, not spread evenly over
+        // the months — so a month carrying a thirteenth pays it twice. On
+        // 60,000 at 7% that is 300 in an ordinary month and 600 in December,
+        // where dividing the window's total by six gave a flat 350 that
+        // matches no payslip anyone receives. Counted over the WHOLE window,
+        // including months the calendar does not show: otherwise the visible
+        // ones would each carry more than the payslip does.
+        const window = windowContributions({
+          salary: i.salary,
+          pct: i.espp.pct,
+          changes: i.espp.changes,
+          purchase,
+          months: plan.months,
+          payPeriods: periods,
+        });
         const result = simulateEspp(
           {
             salary: i.salary,
-            contributed,
+            contributed: window.total,
             priceAtStart: i.espp.priceAtStart,
             priceAtPurchase: i.price,
             fxRate: i.fxRate,
@@ -208,35 +240,9 @@ export function buildCalendar(i: CalendarInput): Calendar {
         if (result.shares > 0) {
           arrivals.push({ date: purchase, shares: result.shares, basisEur: perUnitEur });
         }
-        // The deductions of the period that ENDS on this purchase day: the
-        // `plan.months` months before it, the purchase month excluded.
-        //
-        // The percentage is taken from every PAYSLIP, not spread evenly over
-        // the months — so a month carrying a thirteenth pays it twice. On
-        // 60,000 at 7% that is 300 in an ordinary month and 600 in December,
-        // where dividing the window's total by six gave a flat 350 that
-        // matches no payslip anyone receives.
-        //
-        // The window's total is unchanged, and not by luck: the percentage is
-        // of the annual salary either way, and a six-month window happens to
-        // contain exactly one of the two extra payments.
-        const window: string[] = [];
-        let back = key;
-        for (let k = 0; k < plan.months; k++) {
-          back = previousMonth(back);
-          window.unshift(back);
-        }
-        // Counted over the WHOLE window, including months the calendar does
-        // not show: otherwise the visible ones would each carry more than the
-        // payslip does.
-        const payslipsInWindow = window.reduce(
-          (sum, w) => sum + (extras.includes(Number(w.slice(5, 7))) ? 2 : 1),
-          0
-        );
-        const perPayslip = payslipsInWindow > 0 ? contributed / payslipsInWindow : 0;
-        for (const w of window) {
-          const d = months.get(w);
-          if (d) d.esppContribution += perPayslip * d.payslips;
+        for (const w of window.months) {
+          const d = months.get(w.ym);
+          if (d) d.esppContribution += w.amount;
         }
       }
     }
@@ -313,10 +319,4 @@ export function buildCalendar(i: CalendarInput): Calendar {
     lightest: out.length ? out.reduce((a, b) => (b.net < a.net ? b : a)) : null,
     skipped: position.skipped,
   };
-}
-
-function previousMonth(key: string): string {
-  const y = Number(key.slice(0, 4));
-  const m = Number(key.slice(5, 7));
-  return m === 1 ? ym(y - 1, 12) : ym(y, m - 1);
 }

@@ -67,6 +67,10 @@ export const dayMonth = (iso: string, l: Lang) =>
 export const monthShort = (ym: string, l: Lang) =>
   new Date(`${ym}-15T12:00:00Z`).toLocaleDateString(loc(l), { month: "short", timeZone: "UTC" });
 
+/** "novembre 2026": a month that has a year, like the one a change starts from. */
+export const monthYear = (ym: string, l: Lang) =>
+  new Date(`${ym}-15T12:00:00Z`).toLocaleDateString(loc(l), { month: "long", year: "numeric", timeZone: "UTC" });
+
 export const todayISO = () => new Date().toISOString().slice(0, 10);
 
 /**

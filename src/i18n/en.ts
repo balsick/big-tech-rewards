@@ -38,7 +38,7 @@ export const en: Dict = {
     colRate: "Average rate",
     totalRow: "In total",
     esppNote:
-      "Only the ESPP discount belongs here: it is employment income and it is taxed on the payslip — two windows a year, at the ESPP tab’s parameters. The market gain beyond the discount is not pay; it is a position in shares, and the market decides what it is worth.",
+      "Only the ESPP discount belongs here: it is employment income and it is taxed on the payslip — two windows a year, each at the percentages of its own payslips, as in the ESPP tab. The market gain beyond the discount is not pay; it is a position in shares, and the market decides what it is worth.",
     rsuNote:
       "RSUs count in the year they vest, not the year they are granted: an award from three years ago pays today, and this year’s will pay over the next three. The current year is shown whole: shares already vested at their value on the day they arrived, the rest at today’s price.",
     rateNote:
@@ -198,6 +198,18 @@ export const en: Dict = {
     windowEnd: "Purchase day",
     contribution: "How much you set aside",
     contributionHint: "share of your pay withheld from each payslip",
+    contributionFirst: (month: string) =>
+      `withheld from the ${month} payslip, the window’s first, until the first change below`,
+    changesTitle: "Percentage changes in this window",
+    changesWhy:
+      "The plan lets you change your percentage while the window is open: the new one applies from the payslip of the month you pick, thirteenth and fourteenth included, until you change it again — in later windows too. The amount set aside below, the calendar and the total reward follow it payslip by payslip.",
+    changesEmpty: "None: the percentage above applies to every payslip in the window.",
+    changeFrom: "From the payslip of",
+    changePct: "Percentage",
+    changeRemove: "Remove the change",
+    changeAdd: "Add a percentage change",
+    savedHintSteps: (parts: string[]) => `payslip by payslip: ${parts.join(", ")}, extra months included`,
+    onPayslips: (pct: string, n: number) => (n === 1 ? `${pct} on one payslip` : `${pct} on ${n}`),
     saved: "Set aside over the period",
     savedHint: (pct: string, months: number) =>
       `${pct} of gross salary for ${months} months, extra months included`,
@@ -218,6 +230,8 @@ export const en: Dict = {
       `${roi} of the ${outlay} it costs you, over ${months} months: ${shares} shares worth ${value}.`,
     setAside: (perMonth: string, months: number, total: string) =>
       `You set aside ${perMonth} a month for ${months} months, ${total} in all: that is what leaves your payslip.`,
+    setAsideAverage: (perMonth: string, months: number, total: string) =>
+      `You set aside ${perMonth} a month on average for ${months} months, ${total} in all: that is what leaves your payslip.`,
     costBreak: (shares: string, tax: string) =>
       `It turns into ${shares} of shares, plus ${tax} of tax on the discount.`,
     annualised: (r: string) =>

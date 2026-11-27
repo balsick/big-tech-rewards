@@ -12,6 +12,7 @@ import {
 import { DICTIONARIES, initialLang, type Dict, type Lang } from "../i18n/index.ts";
 import { DEFAULT_REGIME, type TaxRegime } from "../lib/tax.ts";
 import { DEFAULT_BONUS_PCT, DEFAULT_ESPP_PCT, DEFAULT_SALARY } from "../lib/meta.ts";
+import type { EsppChange } from "../lib/espp.ts";
 import {
   expandAnnual,
   initialAnnual,
@@ -71,9 +72,16 @@ interface Store {
   /** the cash bonus, as a percentage of salary */
   bonusPct: number;
   setBonusPct: (v: number) => void;
-  /** the share of pay put into the ESPP */
+  /** the share of pay put into the ESPP, before the first change below */
   esppPct: number;
   setEsppPct: (v: number) => void;
+  /**
+   * "From this month, this much": the percentage changed along the way.
+   * Shared for the same reason as the percentage — the calendar and the total
+   * reward have to deduct what the ESPP tab says, payslip by payslip.
+   */
+  esppChanges: EsppChange[];
+  setEsppChanges: Dispatch<SetStateAction<EsppChange[]>>;
   /**
    * Which window you are buying in (its purchase day) and when you joined the
    * plan. Shared because the calendar has to read the same two answers: a
@@ -135,6 +143,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const [salary, setSalary] = useState(DEFAULT_SALARY);
   const [bonusPct, setBonusPct] = useState(DEFAULT_BONUS_PCT);
   const [esppPct, setEsppPct] = useState(DEFAULT_ESPP_PCT);
+  const [esppChanges, setEsppChanges] = useState<EsppChange[]>([]);
   const [esppPurchase, setEsppPurchase] = useState<string | null>(null);
   const [esppEnrolled, setEsppEnrolled] = useState<string | null>(null);
   const [oneOff, setOneOff] = useState<GrantInput[]>(() => initialOneOff(todayISO()));
@@ -201,6 +210,8 @@ export function Provider({ children }: { children: ReactNode }) {
       setBonusPct,
       esppPct,
       setEsppPct,
+      esppChanges,
+      setEsppChanges,
       esppPurchase,
       setEsppPurchase,
       esppEnrolled,
@@ -226,6 +237,7 @@ export function Provider({ children }: { children: ReactNode }) {
       salary,
       bonusPct,
       esppPct,
+      esppChanges,
       esppPurchase,
       esppEnrolled,
       oneOff,

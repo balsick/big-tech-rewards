@@ -36,7 +36,7 @@ export const it = {
     colRate: "Aliquota media",
     totalRow: "In tutto",
     esppNote:
-      "Dell’ESPP entra qui soltanto lo sconto, che è reddito da lavoro tassato in busta: due finestre l’anno, ai parametri della scheda ESPP. Il guadagno di mercato oltre lo sconto non è stipendio — è una posizione in azioni, e il suo valore lo decide la borsa.",
+      "Dell’ESPP entra qui soltanto lo sconto, che è reddito da lavoro tassato in busta: due finestre l’anno, ciascuna con le percentuali delle sue buste, come nella scheda ESPP. Il guadagno di mercato oltre lo sconto non è stipendio — è una posizione in azioni, e il suo valore lo decide la borsa.",
     rsuNote:
       "Le RSU contano nell’anno in cui vestono, non in quello in cui sono assegnate: un’assegnazione di tre anni fa paga oggi, e quella di quest’anno pagherà nei prossimi tre. L’anno in corso c’è tutto: le azioni già vestite al valore del giorno in cui sono arrivate, le altre al prezzo di oggi.",
     rateNote:
@@ -196,6 +196,18 @@ export const it = {
     windowEnd: "Giorno dell’acquisto",
     contribution: "Quanto accantoni",
     contributionHint: "percentuale della retribuzione trattenuta in busta ogni mese",
+    contributionFirst: (month: string) =>
+      `trattenuta dalla busta di ${month}, la prima della finestra, fino al primo cambio qui sotto`,
+    changesTitle: "Cambi di percentuale nella finestra",
+    changesWhy:
+      "Il piano ti lascia cambiare la percentuale mentre la finestra è aperta: la nuova vale dalla busta del mese che scegli, tredicesima e quattordicesima comprese, finché non la cambi di nuovo — anche nelle finestre dopo. L’accantonato qui sotto, il calendario e il total reward la seguono busta per busta.",
+    changesEmpty: "Nessuno: la percentuale qui sopra vale per tutte le buste della finestra.",
+    changeFrom: "Dalla busta di",
+    changePct: "Percentuale",
+    changeRemove: "Togli il cambio",
+    changeAdd: "Aggiungi un cambio di percentuale",
+    savedHintSteps: (parts: string[]) => `busta per busta: ${parts.join(", ")}, mensilità aggiuntive comprese`,
+    onPayslips: (pct: string, n: number) => (n === 1 ? `${pct} su una busta` : `${pct} su ${n}`),
     saved: "Accantonato nel periodo",
     savedHint: (pct: string, months: number) =>
       `${pct} della RAL per ${months} mesi, mensilità aggiuntive incluse`,
@@ -216,6 +228,8 @@ export const it = {
       `Il ${roi} dei ${outlay} che ti costa, in ${months} mesi: ${shares} azioni che ne valgono ${value}.`,
     setAside: (perMonth: string, months: number, total: string) =>
       `Accantoni ${perMonth} al mese per ${months} mesi, ${total} in tutto: è quello che esce dalla busta.`,
+    setAsideAverage: (perMonth: string, months: number, total: string) =>
+      `Accantoni in media ${perMonth} al mese per ${months} mesi, ${total} in tutto: è quello che esce dalla busta.`,
     costBreak: (shares: string, tax: string) => `Ne diventano ${shares} di azioni, più ${tax} di tasse sullo sconto.`,
     annualised: (r: string) =>
       `Su base annua fa circa ${r}: i soldi restano immobilizzati in media metà del periodo, non tutto.`,
