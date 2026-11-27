@@ -316,6 +316,10 @@ export const en: Dict = {
       "In dollars, the way they tell you: the units are the result, and they are set by the share price on the grant date. It also shows something you cannot see in share counts — two grants of the same amount made in different years are worth very different sums today.",
     grantValueHint: (units: string, price: string, date: string) =>
       `${units} units, at a ${price} fair market value · mean of the 20 sessions before ${date}`,
+    receivedUnits: "Shares received",
+    receivedEstimate: (price: string) => `estimated at ${price}, the mean of the 20 sessions before: if the letter says otherwise, type that`,
+    receivedTyped: "from the letter",
+    receivedReset: (n: string) => `back to the estimate (${n})`,
     grantValueHintRolling: (units: string, price: string) =>
       `${units} units, at an estimated ${price} fair market value · the date is in the future, so this is the mean of the last 20 known sessions`,
     fmvWhy:

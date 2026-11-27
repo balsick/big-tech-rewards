@@ -10,6 +10,7 @@ import { dateShort, eur, eur0, num, pct, todayISO, usd } from "../lib/format.ts"
 import {
   WITHHOLDING_RATE,
   VESTING_CALENDAR,
+  annualUnitsFor,
   expandAnnual,
   grantUnits,
   initialAnnual,
@@ -17,6 +18,7 @@ import {
   normaliseAnnual,
   project,
   salaryOnly,
+  setAnnualUnits,
   setAnnualYear,
   withUniqueIds,
   type AnnualPlan,
@@ -580,12 +582,20 @@ export default function RsuTool() {
                 <p className="hint" style={{ marginTop: 0 }}>
                   {t.rsu.byYearHint}
                 </p>
+                {/* Two columns: the dollars, and — for an award already made —
+                    the shares it turned into. The count is the fact: the price
+                    the plan used is not always the one the archive holds, so
+                    the estimate can be overwritten from the statement. */}
                 <div className="grid2 aligned" style={{ marginTop: 8 }}>
-                  {expandAnnual(annual, Number(today.slice(0, 4)) + horizonYears).map((g) => {
+                  {expandAnnual(annual, Number(today.slice(0, 4)) + horizonYears).flatMap((g) => {
                     const year = Number(g.date.slice(0, 4));
-                    const own = annual.byYear.some((y) => y.year === year);
+                    const own = annual.byYear.some((y) => y.year === year && y.valueUsd !== undefined);
                     const when = dateShort(g.date, lang);
-                    return (
+                    const granted = g.date <= today;
+                    const p = priceAtGrant(g);
+                    const estimate = grantUnits({ ...g, units: undefined, priceAtGrant: p.price });
+                    const received = annualUnitsFor(annual, year);
+                    const value = (
                       <NumField
                         key={g.id}
                         lang={lang}
@@ -596,7 +606,7 @@ export default function RsuTool() {
                         onChange={(v) => setAnnual((a) => setAnnualYear(a, year, v))}
                         hint={
                           <>
-                            {g.date <= today ? t.rsu.yearGranted(when) : t.rsu.yearExpected(when)}
+                            {granted ? t.rsu.yearGranted(when) : t.rsu.yearExpected(when)}
                             {own ? (
                               <>
                                 {" · "}
@@ -614,6 +624,36 @@ export default function RsuTool() {
                         }
                       />
                     );
+                    if (!granted) return [value, <div key={`${g.id}-units`} />];
+                    return [
+                      value,
+                      <NumField
+                        key={`${g.id}-units`}
+                        lang={lang}
+                        label={t.rsu.receivedUnits}
+                        dec={0}
+                        value={received ?? estimate}
+                        onChange={(v) => setAnnual((a) => setAnnualUnits(a, year, v))}
+                        hint={
+                          received !== undefined ? (
+                            <>
+                              {t.rsu.receivedTyped}
+                              {" · "}
+                              <button
+                                className="btn link"
+                                type="button"
+                                style={{ padding: 0, font: "inherit" }}
+                                onClick={() => setAnnual((a) => setAnnualUnits(a, year, null))}
+                              >
+                                {t.rsu.receivedReset(num(estimate, lang, 0))}
+                              </button>
+                            </>
+                          ) : (
+                            t.rsu.receivedEstimate(usd(p.price, lang))
+                          )
+                        }
+                      />,
+                    ];
                   })}
                 </div>
               </>

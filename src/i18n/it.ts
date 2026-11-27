@@ -313,6 +313,10 @@ export const it = {
       "In dollari, come te lo comunicano: le unità sono il risultato, e le fissa il prezzo del giorno dell’assegnazione. È anche il modo di vedere una cosa che in azioni non si nota — due grant dello stesso importo assegnati in anni diversi oggi valgono cifre molto diverse.",
     grantValueHint: (units: string, price: string, date: string) =>
       `${units} unità, al fair market value di ${price} · media delle 20 sedute prima del ${date}`,
+    receivedUnits: "Azioni ricevute",
+    receivedEstimate: (price: string) => `stimate a ${price}, la media delle 20 sedute prima: se la lettera dice altro, scrivi quelle`,
+    receivedTyped: "dalla lettera",
+    receivedReset: (n: string) => `torna alla stima (${n})`,
     grantValueHintRolling: (units: string, price: string) =>
       `${units} unità, al fair market value stimato di ${price} · la data è futura, quindi è la media delle ultime 20 sedute note`,
     fmvWhy:

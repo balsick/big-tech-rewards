@@ -39,6 +39,16 @@ export interface Grant {
    * exactly why an old grant is worth more today than a new one.
    */
   priceAtGrant: number;
+  /**
+   * The shares actually granted, when the letter is at hand.
+   *
+   * The dollars over the price is how the plan *should* arrive at the count,
+   * but the price it used is not always the one the archive holds — a 65,000
+   * award came out as 368 shares, not the 380 the 20-session mean on the grant
+   * day gives. The units are the fact, so a count typed from the statement
+   * beats the division.
+   */
+  units?: number;
   schedule: VestingSchedule;
   /** total length of the plan, in years */
   years: number;
@@ -93,7 +103,10 @@ export function withUniqueIds<T extends { id: string }>(items: T[]): T[] {
  * what is granted is 137.
  */
 export const grantUnits = (g: Grant): number =>
-  g.priceAtGrant > 0 ? Math.ceil(g.valueUsd / g.priceAtGrant) : 0;
+  isUnits(g.units) ? g.units : g.priceAtGrant > 0 ? Math.ceil(g.valueUsd / g.priceAtGrant) : 0;
+
+/** A share count someone can have received: a whole, positive number. */
+const isUnits = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
 
 /** The days the plan vests on, as MM-DD. */
 export const VESTING_CALENDAR = ["02-20", "05-20", "08-20", "11-20"];
@@ -610,7 +623,10 @@ export type GrantInput = Omit<Grant, "priceAtGrant"> & { typedPrice: number | nu
  */
 export interface AnnualYear {
   year: number;
-  valueUsd: number;
+  /** the dollars granted, when not the target */
+  valueUsd?: number;
+  /** the shares received, when known: they beat the dollars over the price */
+  units?: number;
 }
 
 /**
@@ -639,7 +655,7 @@ export interface AnnualPlan {
   schedule: VestingSchedule;
   years: number;
   usePlanDates: boolean;
-  /** the years whose award is not the target, sorted by year */
+  /** the years whose award is not the target or whose shares are known, by year */
   byYear: AnnualYear[];
 }
 
@@ -648,21 +664,47 @@ export function annualValueFor(p: AnnualPlan, year: number): number {
   return p.byYear.find((y) => y.year === year)?.valueUsd ?? p.valueUsd;
 }
 
+/** The shares received in a year, when they were typed. */
+export function annualUnitsFor(p: AnnualPlan, year: number): number | undefined {
+  return p.byYear.find((y) => y.year === year)?.units;
+}
+
 /**
- * Sets one year's award.
+ * Rewrites one year's row. `null` clears a field, `undefined` leaves it.
  *
- * Typing the target back drops the row instead of storing it: a year that says
- * the same as the target is a year that follows it, so when the target moves —
- * a promotion — the years nobody touched move with it, and a figure someone
- * typed on purpose does not.
+ * A dollar figure equal to the target is not stored: a year that says the same
+ * as the target is a year that follows it, so when the target moves — a
+ * promotion — the years nobody touched move with it, and a figure someone
+ * typed on purpose does not. A row with nothing left in it goes.
  */
-export function setAnnualYear(p: AnnualPlan, year: number, valueUsd: number): AnnualPlan {
-  const value = Number.isFinite(valueUsd) ? Math.max(0, valueUsd) : p.valueUsd;
+function putYear(
+  p: AnnualPlan,
+  year: number,
+  patch: { valueUsd?: number | null; units?: number | null }
+): AnnualPlan {
+  const current = p.byYear.find((y) => y.year === year);
+  const valueUsd = patch.valueUsd === undefined ? current?.valueUsd : (patch.valueUsd ?? undefined);
+  const units = patch.units === undefined ? current?.units : (patch.units ?? undefined);
+  // Built key by key, in this order, because the "unsaved changes" check
+  // compares JSON: an `undefined` key or a different order would read as a
+  // change nobody made.
+  const next: AnnualYear = { year };
+  if (valueUsd !== undefined && valueUsd !== p.valueUsd) next.valueUsd = valueUsd;
+  if (units !== undefined) next.units = units;
   const rest = p.byYear.filter((y) => y.year !== year);
-  return {
-    ...p,
-    byYear: value === p.valueUsd ? rest : [...rest, { year, valueUsd: value }].sort((a, b) => a.year - b.year),
-  };
+  const keep = next.valueUsd !== undefined || next.units !== undefined;
+  return { ...p, byYear: (keep ? [...rest, next] : rest).sort((a, b) => a.year - b.year) };
+}
+
+/** Sets one year's award in dollars; the target itself means "follow the target". */
+export function setAnnualYear(p: AnnualPlan, year: number, valueUsd: number): AnnualPlan {
+  return Number.isFinite(valueUsd) ? putYear(p, year, { valueUsd: Math.max(0, valueUsd) }) : p;
+}
+
+/** Sets the shares received in a year; `null`, or anything not a count, clears them. */
+export function setAnnualUnits(p: AnnualPlan, year: number, units: number | null): AnnualPlan {
+  const n = units === null ? null : Math.round(units);
+  return putYear(p, year, { units: n !== null && isUnits(n) ? n : null });
 }
 
 /**
@@ -687,6 +729,7 @@ export function expandAnnual(p: AnnualPlan, untilYear: number): GrantInput[] {
       label: `Bonus ${year}`,
       date: `${year}-${p.monthDay}`,
       valueUsd: annualValueFor(p, year),
+      ...(annualUnitsFor(p, year) !== undefined ? { units: annualUnitsFor(p, year) } : {}),
       schedule: p.schedule,
       years: p.years,
       usePlanDates: p.usePlanDates,
@@ -750,10 +793,15 @@ export function normaliseAnnual(
   const usePlanDates = typeof r.usePlanDates === "boolean" ? r.usePlanDates : base.usePlanDates;
 
   // A year typed twice keeps the later entry, as an edited list would.
-  const byYear = new Map<number, number>();
+  const byYear = new Map<number, { valueUsd?: number; units?: number }>();
   if (Array.isArray(r.byYear)) {
     for (const e of r.byYear) {
-      if (e && typeof e === "object" && isYear(e.year) && isAmount(e.valueUsd)) byYear.set(e.year, e.valueUsd);
+      if (!e || typeof e !== "object" || !isYear(e.year)) continue;
+      const row: { valueUsd?: number; units?: number } = {};
+      if (isAmount(e.valueUsd) && e.valueUsd !== valueUsd) row.valueUsd = e.valueUsd;
+      if (isUnits(e.units)) row.units = e.units;
+      if (row.valueUsd !== undefined || row.units !== undefined) byYear.set(e.year, row);
+      else byYear.delete(e.year);
     }
   }
 
@@ -769,10 +817,10 @@ export function normaliseAnnual(
   if (steps.length || perf !== 1) {
     const sorted = [...steps].sort((a, b) => a.fromYear - b.fromYear);
     for (let year = fromYear; year <= opts.untilYear; year++) {
-      if (byYear.has(year)) continue;
+      if (byYear.get(year)?.valueUsd !== undefined) continue;
       const stepped = sorted.filter((s) => s.fromYear <= year).at(-1)?.valueUsd ?? valueUsd;
       const value = stepped * perf;
-      if (value !== valueUsd) byYear.set(year, value);
+      if (value !== valueUsd) byYear.set(year, { valueUsd: value, ...byYear.get(year) });
     }
   }
 
@@ -784,7 +832,13 @@ export function normaliseAnnual(
     schedule,
     years,
     usePlanDates,
-    byYear: [...byYear].sort((a, b) => a[0] - b[0]).map(([year, v]) => ({ year, valueUsd: v })),
+    byYear: [...byYear]
+      .sort((a, b) => a[0] - b[0])
+      .map(([year, v]) => ({
+        year,
+        ...(v.valueUsd !== undefined ? { valueUsd: v.valueUsd } : {}),
+        ...(v.units !== undefined ? { units: v.units } : {}),
+      })),
   };
 }
 

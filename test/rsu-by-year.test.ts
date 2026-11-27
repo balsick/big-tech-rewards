@@ -7,7 +7,9 @@ import {
   initialAnnual,
   normaliseAnnual,
   project,
+  setAnnualUnits,
   setAnnualYear,
+  annualUnitsFor,
   VESTING_CALENDAR,
   type AnnualPlan,
   type Grant,
@@ -178,4 +180,62 @@ test("RSU per anno: un salvataggio rotto non rompe niente", () => {
   );
   assert.deepEqual(broken, { ...base, byYear: [{ year: 2026, valueUsd: 65000 }] });
   assert.doesNotThrow(() => expandAnnual(broken, 2031));
+});
+
+test("RSU per anno: le azioni ricevute battono la divisione, ed è il caso dei 65.000 $", () => {
+  // 65,000 at the 20-session mean of the grant day (171.145) is 380 shares; the
+  // letter said 368.
+  const price = 171.145;
+  let plan = setAnnualYear(target(), 2026, 65000);
+  plan = setAnnualUnits(plan, 2026, 368);
+  assert.deepEqual(plan.byYear, [{ year: 2026, valueUsd: 65000, units: 368 }]);
+  assert.equal(annualUnitsFor(plan, 2026), 368);
+  const [g2026, g2027] = expandAnnual(plan, 2027).map(({ typedPrice: _t, ...g }) => ({ ...g, priceAtGrant: price }));
+  assert.equal(grantUnits({ ...g2026, units: undefined }), 380, "what the archive's price gives");
+  assert.equal(grantUnits(g2026), 368, "what was granted");
+  assert.equal(g2027.units, undefined, "a year without a count keeps the division");
+  assert.equal(grantUnits(g2027), Math.ceil(40000 / price));
+
+  const run = (p: AnnualPlan) =>
+    project({
+      grants: expandAnnual(p, 2029).map(({ typedPrice: _t, ...g }) => ({ ...g, priceAtGrant: price })),
+      price: 150,
+      fxRate: 1.1,
+      salary: 60000,
+      today: TODAY,
+      horizonYears: 3,
+    });
+  const units = (pr: ReturnType<typeof run>) =>
+    pr.upcoming.filter((t) => t.grant === "annual-2026").reduce((s, t) => s + t.units, 0);
+  assert.equal(units(run(plan)), 368, "the projection vests the shares received");
+
+  // The dollars back to the target keep the count; clearing the count keeps
+  // the dollars; clearing both drops the row.
+  assert.deepEqual(setAnnualYear(plan, 2026, 40000).byYear, [{ year: 2026, units: 368 }]);
+  assert.deepEqual(setAnnualUnits(plan, 2026, null).byYear, [{ year: 2026, valueUsd: 65000 }]);
+  assert.deepEqual(setAnnualUnits(setAnnualYear(plan, 2026, 40000), 2026, null).byYear, []);
+  // Not a count: cleared, never stored as a fraction or a zero.
+  assert.equal(annualUnitsFor(setAnnualUnits(plan, 2026, 0), 2026), undefined);
+  assert.equal(annualUnitsFor(setAnnualUnits(plan, 2026, Number.NaN), 2026), undefined);
+  assert.equal(annualUnitsFor(setAnnualUnits(plan, 2026, 367.6), 2026), 368);
+});
+
+test("RSU per anno: le azioni ricevute passano dal salvataggio, e quelle rotte no", () => {
+  const typed = setAnnualUnits(setAnnualYear(target(), 2026, 65000), 2026, 368);
+  const back = normaliseAnnual(JSON.parse(JSON.stringify(typed)), initialAnnual(TODAY), { untilYear: 2031 });
+  assert.equal(JSON.stringify(back), JSON.stringify(typed), "same keys, same order: nothing looks unsaved");
+  const broken = normaliseAnnual(
+    {
+      ...target(),
+      byYear: [
+        { year: 2025, units: 0 },
+        { year: 2026, units: 368.5 },
+        { year: 2027, units: "368" },
+        { year: 2028, valueUsd: 40000, units: 12 },
+      ],
+    },
+    target(),
+    { untilYear: 2031 }
+  );
+  assert.deepEqual(broken.byYear, [{ year: 2028, units: 12 }], "the target is not stored, the count is");
 });
