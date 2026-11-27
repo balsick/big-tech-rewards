@@ -110,9 +110,6 @@ interface Store {
    * regola non hanno bisogno di sapere niente.
    */
   grants: GrantInput[];
-  /** the performance rating as a multiplier: 1 is target */
-  performance: number;
-  setPerformance: (v: number) => void;
   horizonYears: number;
   setHorizonYears: (v: number) => void;
   setLang: (l: Lang) => void;
@@ -148,7 +145,6 @@ export function Provider({ children }: { children: ReactNode }) {
   const [esppEnrolled, setEsppEnrolled] = useState<string | null>(null);
   const [oneOff, setOneOff] = useState<GrantInput[]>(() => initialOneOff(todayISO()));
   const [annual, setAnnual] = useState<AnnualPlan>(() => initialAnnual(todayISO()));
-  const [performance, setPerformance] = useState(1);
   const [horizonYears, setHorizonYears] = useState(3);
 
   // La regola si srotola fino in fondo alla finestra: un'assegnazione fatta
@@ -221,8 +217,6 @@ export function Provider({ children }: { children: ReactNode }) {
       annual,
       setAnnual,
       grants,
-      performance,
-      setPerformance,
       horizonYears,
       setHorizonYears,
     }),
@@ -243,7 +237,6 @@ export function Provider({ children }: { children: ReactNode }) {
       oneOff,
       annual,
       grants,
-      performance,
       horizonYears,
     ]
   );

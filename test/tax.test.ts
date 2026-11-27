@@ -31,10 +31,8 @@ import {
 import {
   project,
   WITHHOLDING_RATE,
-  PERFORMANCE_STEPS,
   initialOneOff,
   initialAnnual,
-  annualValueFor,
   expandAnnual,
   VESTING_CALENDAR,
   tranches,
@@ -716,52 +714,11 @@ test("RSU: the fair market value is the 20-session mean, not the close", () => {
   assert.ok(grantUnits(g(row!.fmv!)) < grantUnits(g(row!.close)));
 });
 
-test("RSU: the performance rating scales the annual awards and nothing else", () => {
-  const grants: Grant[] = [
-    { id: "w", label: "Welcome", date: "2026-02-20", valueUsd: 20000, priceAtGrant: 146.32,
-      schedule: "30-30-40", years: 3, usePlanDates: false, performanceLinked: false },
-    { id: "b", label: "Bonus", date: "2026-11-20", valueUsd: 10000, priceAtGrant: 188.71,
-      schedule: "quarterly", years: 3, usePlanDates: true, performanceLinked: true },
-  ];
-  const base = { grants, price: 188.71, fxRate: 1.148, salary: 50000, today: "2026-09-18", horizonYears: 3 };
-  const target = project(base);
-  const low = project({ ...base, performance: 0.75 });
-  const high = project({ ...base, performance: 1.5 });
-
-  // 100% is the target and has to change nothing at all.
-  assert.equal(project({ ...base, performance: 1 }).totalUnits, target.totalUnits);
-  assert.ok(low.totalUnits < target.totalUnits, "a low rating awards fewer units");
-  assert.ok(high.totalUnits > target.totalUnits, "a high rating awards more");
-
-  // The welcome grant is untouched: only the bonus moves. Its units are the
-  // same in all three runs, so the difference between runs is entirely bonus.
-  const unitsOf = (p: typeof target, grant: string) =>
-    p.upcoming.filter((t) => t.grant === grant).reduce((s, t) => s + t.units, 0);
-  near(unitsOf(low, "w"), unitsOf(target, "w"), 1e-9);
-  near(unitsOf(high, "w"), unitsOf(target, "w"), 1e-9);
-  // Not exact, and the reason is the plan's, not the computer's: `tranches`
-  // rounds every slice to four decimals, so twelve scaled slices are not the
-  // same number as scaling the sum of twelve rounded ones. The drift is bounded
-  // by half a unit of the last decimal per tranche, which is where this
-  // tolerance comes from — a 1e-9 epsilon here would be asserting that the
-  // rounding does not happen.
-  // Close to the multiple, not equal to it, and the reason is the plan's rather
-  // than the computer's: the grant is rounded UP to a whole share before it is
-  // split, so scaling the dollars and scaling the resulting shares are two
-  // different roundings — plus whatever the dividend equivalents added.
-  near(unitsOf(high, "b"), unitsOf(target, "b") * 1.5, 2);
-  near(unitsOf(low, "b"), unitsOf(target, "b") * 0.75, 2);
-
-  // And the band is the one the UI offers.
-  assert.deepEqual(PERFORMANCE_STEPS, [0.75, 1, 1.25, 1.5]);
-});
-
 test("RSU: the tool opens on a welcome grant, which no rule describes", () => {
   const g = initialOneOff("2026-09-18");
   assert.equal(g.length, 1, "one-off awards are rows; the annual one is a rule");
   assert.equal(g[0].label, "Welcome grant");
   assert.equal(g[0].date, "2026-02-20");
-  assert.equal(g[0].performanceLinked, false, "a welcome grant does not depend on a review");
 });
 
 test("RSU: the annual rule writes itself out, one award a year", () => {
@@ -771,8 +728,7 @@ test("RSU: the annual rule writes itself out, one award a year", () => {
   for (const [k, year] of [[0, 2026], [1, 2027], [2, 2028], [3, 2029]] as const) {
     assert.equal(g[k].label, `Bonus ${year}`);
     assert.equal(g[k].date, `${year}-11-20`, "the name and the date come from the same year");
-    assert.equal(g[k].valueUsd, 10000, "the same figure every year, until a step says otherwise");
-    assert.equal(g[k].performanceLinked, true);
+    assert.equal(g[k].valueUsd, 10000, "the target every year, until a year says otherwise");
   }
   // Stable, and distinct: the chart colours a grant by its position and React
   // keys a row by its id, so ids that move repaint and lose focus.
@@ -780,26 +736,6 @@ test("RSU: the annual rule writes itself out, one award a year", () => {
   assert.equal(new Set(g.map((x) => x.id)).size, g.length);
   // Switched off, the rule stands for nothing at all.
   assert.deepEqual(expandAnnual({ ...plan, enabled: false }, 2029), []);
-});
-
-test("RSU: a step changes the annual award from its year on, and stays", () => {
-  const plan = {
-    ...initialAnnual("2026-09-18"),
-    steps: [
-      { fromYear: 2028, valueUsd: 16000 },
-      // Out of order on purpose: the rule sorts them, so the file can be
-      // written in whatever order the raises were remembered in.
-      { fromYear: 2027, valueUsd: 12000 },
-    ],
-  };
-  assert.equal(annualValueFor(plan, 2026), 10000, "before any step, the base");
-  assert.equal(annualValueFor(plan, 2027), 12000);
-  assert.equal(annualValueFor(plan, 2028), 16000);
-  assert.equal(annualValueFor(plan, 2031), 16000, "a raise stays until the next one");
-  assert.deepEqual(
-    expandAnnual(plan, 2029).map((g) => g.valueUsd),
-    [10000, 12000, 16000, 16000]
-  );
 });
 
 test("RSU: the rule reaches back, so years still vesting are one number", () => {

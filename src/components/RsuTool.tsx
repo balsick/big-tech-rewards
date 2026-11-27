@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../state/store.tsx";
 import { Answer, Card, Check, DateField, Disclosure, Line, NumField, Segmented, Select } from "./ui.tsx";
 import Info from "./Info.tsx";
@@ -8,15 +8,16 @@ import VestingChart, { grantColour } from "./VestingChart.tsx";
 import { Close, Plus } from "./Icons.tsx";
 import { dateShort, eur, eur0, num, pct, todayISO, usd } from "../lib/format.ts";
 import {
-  PERFORMANCE_STEPS,
   WITHHOLDING_RATE,
   VESTING_CALENDAR,
-  annualValueFor,
   expandAnnual,
   grantUnits,
+  initialAnnual,
   newGrantId,
+  normaliseAnnual,
   project,
   salaryOnly,
+  setAnnualYear,
   withUniqueIds,
   type AnnualPlan,
   type Grant,
@@ -50,6 +51,10 @@ interface RsuState {
   annual: AnnualPlan;
   salary: number;
   horizonYears: number;
+  /**
+   * Read, never written: the rating multiplier saves made before the per-year
+   * table. `normaliseAnnual` bakes it into the years so the numbers stay put.
+   */
   performance?: number;
   price: number | null;
   fxRate: number | null;
@@ -68,7 +73,7 @@ interface RsuState {
 
 // The two grants most people hold at once, and which together explain why three
 export default function RsuTool() {
-  // The grants, the salary, the rating and the horizon are the shared
+  // The grants, the salary and the horizon are the shared
   // description of this person's package: the walkthrough fills them in, the
   // total reward reads them, and this tool is where they get edited.
   const {
@@ -82,8 +87,6 @@ export default function RsuTool() {
     setOneOff,
     annual,
     setAnnual,
-    performance,
-    setPerformance,
     horizonYears,
     setHorizonYears,
   } = useStore();
@@ -99,6 +102,19 @@ export default function RsuTool() {
   // A save is restored into the shared model, once, on mount. `withUniqueIds`
   // heals the saves written while the id generator was a counter.
   const restored = useRef(false);
+  // One migration for both the restore and the "unsaved changes" check: a save
+  // from before the per-year table is converted on the way in, and comparing
+  // the raw save with the converted state would call it changed when nothing
+  // on screen is. The end of the longest horizon (5 years) bounds how far the
+  // old "from year X" steps are written out.
+  const restoreAnnual = useCallback(
+    (s: RsuState) =>
+      normaliseAnnual(s.annual, initialAnnual(today), {
+        untilYear: Number(today.slice(0, 4)) + 5,
+        performance: s.performance,
+      }),
+    [today]
+  );
   useEffect(() => {
     if (restored.current || !s0) return;
     restored.current = true;
@@ -106,7 +122,7 @@ export default function RsuTool() {
     // Fuso sopra i valori di adesso e non preso intero: un salvataggio scritto
     // prima di un campo nuovo lo riceverebbe `undefined`. È il difetto che
     // sulla scheda ESPP ha fatto la pagina bianca.
-    if (s0.annual) setAnnual((a) => ({ ...a, ...s0.annual }));
+    if (s0.annual) setAnnual(restoreAnnual(s0));
     // Il formato vecchio: tutto fra le una tantum, e la regola spenta.
     if (!s0.oneOff && s0.grants) {
       setOneOff(withUniqueIds(s0.grants));
@@ -114,8 +130,7 @@ export default function RsuTool() {
     }
     if (typeof s0.salary === "number") setSalary(s0.salary);
     if (typeof s0.horizonYears === "number") setHorizonYears(s0.horizonYears);
-    if (typeof s0.performance === "number") setPerformance(s0.performance);
-  }, [s0, setOneOff, setAnnual, setSalary, setHorizonYears, setPerformance]);
+  }, [s0, setOneOff, setAnnual, setSalary, setHorizonYears, restoreAnnual]);
 
   const [scale, setScale] = useState<"eur" | "units">("eur");
   // Which granularity the table is read at. Not saved: it is how you are
@@ -189,10 +204,10 @@ export default function RsuTool() {
   const projection = useMemo(
     () =>
       project(
-        { grants: resolved, price, fxRate: fx, salary, today, horizonYears, calendar: VESTING_CALENDAR, performance, dividends },
+        { grants: resolved, price, fxRate: fx, salary, today, horizonYears, calendar: VESTING_CALENDAR, dividends },
         regime
       ),
-    [resolved, price, fx, salary, today, horizonYears, regime, performance]
+    [resolved, price, fx, salary, today, horizonYears, regime]
   );
 
   // Only the quarters something vests in. An empty quarter is information in
@@ -208,11 +223,14 @@ export default function RsuTool() {
     annual,
     salary,
     horizonYears,
-    performance,
     price: typedPrice,
     fxRate: typedFx,
   };
-  const dirty = JSON.stringify(state) !== JSON.stringify(saved?.data ?? null);
+  const dirty =
+    JSON.stringify(state) !==
+    JSON.stringify(
+      s0 ? { ...s0, ...(s0.annual ? { annual: restoreAnnual(s0) } : {}), performance: undefined } : null
+    );
 
   const salaryNet = salaryOnly(salary, regime);
   const patch = (id: string, q: Partial<GrantInput>) =>
@@ -246,8 +264,8 @@ export default function RsuTool() {
           question the withholding makes hard to answer. */}
       {/* L'orizzonte sta qui e non in fondo al pannello a sinistra: è il
           comando della frase che gli sta accanto — «nei prossimi tre anni, fino
-          al 2029» — e in fondo alla colonna dei campi, sotto la performance,
-          non lo trovava nessuno. */}
+          al 2029» — e in fondo alla colonna dei campi non lo trovava
+          nessuno. */}
       <div
         className="row-inline"
         style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12, marginBottom: 12 }}
@@ -454,7 +472,6 @@ export default function RsuTool() {
                   schedule: "30-30-40",
                   years: 3,
                   usePlanDates: false,
-                  performanceLinked: false,
                   typedPrice: null,
                 },
               ])
@@ -464,12 +481,11 @@ export default function RsuTool() {
             {t.rsu.addOneOff}
           </button>
 
-          {/* La regola dell'assegnazione annuale.
-              Prima era una riga per anno, aggiunta a mano, con la stessa cifra
-              riscritta e lo stesso schema riscelto ogni volta — e allungando
-              l'orizzonte da tre a cinque anni gli ultimi due semplicemente non
-              c'erano. Qui è una cosa sola: quanto, da che anno, e gli anni in
-              cui è cambiata. */}
+          {/* The annual award as a rule. It used to be one grant per year,
+              added by hand with the schedule re-picked every time — and
+              stretching the horizon from three years to five left the last two
+              out. What repeats (day, vesting, the target of your level) is
+              typed once; what does not, the amount, is a table by year. */}
           <div style={{ marginTop: 18, borderTop: "1px solid var(--border)", paddingTop: 14 }}>
             <div className="row-inline" style={{ justifyContent: "space-between" }}>
               <h3 style={{ margin: 0 }}>{t.rsu.annualTitle}</h3>
@@ -556,84 +572,50 @@ export default function RsuTool() {
                   </div>
                 ) : null}
 
-                {/* I cambi. Non «il 2028 vale X» ma «dal 2028 vale X»: un
-                    aumento resta, e l'anno in cui è arrivato è la cosa da
-                    scrivere. */}
-                <h4 style={{ margin: "16px 0 6px", fontSize: "var(--t-13)" }}>{t.rsu.stepsTitle}</h4>
-                {annual.steps.length === 0 ? (
-                  <p className="hint">{t.rsu.stepsEmpty}</p>
-                ) : (
-                  <ul className="lines">
-                    {[...annual.steps]
-                      .sort((a, b) => a.fromYear - b.fromYear)
-                      .map((st) => (
-                        <li key={st.fromYear} className="row-inline" style={{ gap: 8 }}>
-                          <span style={{ minWidth: 0, flex: 1 }}>{t.rsu.stepFrom(st.fromYear)}</span>
-                          <NumField
-                            lang={lang}
-                            label={t.rsu.stepValue}
-                            suffix="$"
-                            dec={0}
-                            value={st.valueUsd}
-                            onChange={(v) =>
-                              setAnnual((a) => ({
-                                ...a,
-                                steps: a.steps.map((x) =>
-                                  x.fromYear === st.fromYear ? { ...x, valueUsd: Math.max(0, v) } : x
-                                ),
-                              }))
-                            }
-                          />
-                          <button
-                            className="icon-btn"
-                            type="button"
-                            aria-label={`${t.rsu.stepRemove}: ${st.fromYear}`}
-                            onClick={() =>
-                              setAnnual((a) => ({
-                                ...a,
-                                steps: a.steps.filter((x) => x.fromYear !== st.fromYear),
-                              }))
-                            }
-                          >
-                            <Close />
-                          </button>
-                        </li>
-                      ))}
-                  </ul>
-                )}
-                <button
-                  className="btn link"
-                  type="button"
-                  onClick={() =>
-                    setAnnual((a) => {
-                      // Il cambio nuovo parte dall'anno dopo l'ultimo che c'è,
-                      // e dal valore che quell'anno avrebbe avuto: così si
-                      // ritocca un numero invece di scriverne due.
-                      const ultimo = a.steps.reduce(
-                        (m, x) => Math.max(m, x.fromYear),
-                        Math.max(a.fromYear, Number(today.slice(0, 4)))
-                      );
-                      const anno = ultimo + 1;
-                      if (a.steps.some((x) => x.fromYear === anno)) return a;
-                      return {
-                        ...a,
-                        steps: [...a.steps, { fromYear: anno, valueUsd: annualValueFor(a, anno) }],
-                      };
-                    })
-                  }
-                >
-                  <Plus />
-                  {t.rsu.stepAdd}
-                </button>
-
-                {/* La regola srotolata: è quello che finisce nel grafico e nel
-                    calendario, e vederlo qui evita di doverlo dedurre. */}
-                <p className="hint" style={{ marginTop: 12 }}>
-                  {t.rsu.annualPreview}{" "}
-                  {expandAnnual(annual, Number(today.slice(0, 4)) + horizonYears)
-                    .map((g) => `${g.date.slice(0, 4)} ${usd(g.valueUsd, lang, 0)}`)
-                    .join(" · ")}
+                {/* One row per year, from the first award to the end of the
+                    horizon, each starting at the target. A review does not
+                    multiply the target by a rating step: it lands on a figure
+                    of its own, and only the years you know differ. */}
+                <h4 style={{ margin: "16px 0 4px", fontSize: "var(--t-13)" }}>{t.rsu.byYearTitle}</h4>
+                <p className="hint" style={{ marginTop: 0 }}>
+                  {t.rsu.byYearHint}
                 </p>
+                <div className="grid2 aligned" style={{ marginTop: 8 }}>
+                  {expandAnnual(annual, Number(today.slice(0, 4)) + horizonYears).map((g) => {
+                    const year = Number(g.date.slice(0, 4));
+                    const own = annual.byYear.some((y) => y.year === year);
+                    const when = dateShort(g.date, lang);
+                    return (
+                      <NumField
+                        key={g.id}
+                        lang={lang}
+                        label={String(year)}
+                        suffix="$"
+                        dec={0}
+                        value={g.valueUsd}
+                        onChange={(v) => setAnnual((a) => setAnnualYear(a, year, v))}
+                        hint={
+                          <>
+                            {g.date <= today ? t.rsu.yearGranted(when) : t.rsu.yearExpected(when)}
+                            {own ? (
+                              <>
+                                {" · "}
+                                <button
+                                  className="btn link"
+                                  type="button"
+                                  style={{ padding: 0, font: "inherit" }}
+                                  onClick={() => setAnnual((a) => setAnnualYear(a, year, a.valueUsd))}
+                                >
+                                  {t.rsu.yearReset(usd(annual.valueUsd, lang, 0))}
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        }
+                      />
+                    );
+                  })}
+                </div>
               </>
             ) : null}
           </div>
@@ -683,23 +665,6 @@ export default function RsuTool() {
               onChange={setTypedFx}
               hint={typedFx !== null ? t.common.manual : t.common.fxHint}
             />
-          </div>
-
-          {/* The rating scales the annual awards. A discrete band rather than a
-              free field: 75 to 150 is the range a review can land in, and a
-              number you invent inside it is no more informative than the step. */}
-          <h3>{t.rsu.performance}</h3>
-          <Segmented<string>
-            label={t.rsu.performance}
-            value={String(performance)}
-            onChange={(v) => setPerformance(Number(v))}
-            options={PERFORMANCE_STEPS.map((v) => ({ id: String(v), label: `${Math.round(v * 100)}%` }))}
-          />
-          <div className="hint" style={{ marginTop: 6 }}>
-            {t.rsu.performanceHint} · {t.rsu.performanceOn}
-            <Info label={t.common.whatIsThis}>
-              <p>{t.rsu.performanceWhy}</p>
-            </Info>
           </div>
 
           <div style={{ marginTop: 18, borderTop: "1px solid var(--border)", paddingTop: 14 }}>

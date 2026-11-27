@@ -44,16 +44,6 @@ export interface Grant {
   years: number;
   /** whether vesting snaps to the plan calendar instead of the grant date */
   usePlanDates: boolean;
-  /**
-   * Whether this award is scaled by the performance rating.
-   *
-   * An annual bonus grant is: the dollar figure in the letter is the target,
-   * and what is actually awarded moves with personal and company performance. A
-   * welcome grant is not — it is agreed when you are hired and does not depend
-   * on a review that has not happened. Stored per grant rather than inferred
-   * from the label or the row order, both of which the user can change.
-   */
-  performanceLinked?: boolean;
 }
 
 /**
@@ -358,11 +348,6 @@ export interface RsuInput {
   horizonYears: number;
   calendar?: string[];
   /**
-   * The performance rating, as a multiplier: 1 is target, 0.75 and 1.5 the ends
-   * of the band. Applied only to the grants that carry `performanceLinked`.
-   */
-  performance?: number;
-  /**
    * The dividend payment history: date, dollars per share, and the close of
    * that day. Unvested RSUs are credited with dividend equivalents at every
    * payment, so this changes the unit count and not just the colour of a note.
@@ -385,15 +370,11 @@ export interface RsuInput {
  */
 export function project(i: RsuInput, regime?: TaxRegime): Projection {
   const calendar = i.calendar ?? VESTING_CALENDAR;
-  // The rating scales the dollar value of the awards that depend on it, before
-  // anything else happens: units, tranches, tax and share counts all follow
-  // from that figure, so scaling it here means nothing downstream has to know
-  // the rating exists.
-  const performance = i.performance ?? 1;
-  const grants =
-    performance === 1
-      ? i.grants
-      : i.grants.map((g) => (g.performanceLinked ? { ...g, valueUsd: g.valueUsd * performance } : g));
+  // There is no rating multiplier here any more: what a review awards is not
+  // target × a step of a band but a figure of its own, and it is typed year by
+  // year in the annual plan (`AnnualPlan.byYear`). Scaling it again here would
+  // count the review twice.
+  const grants = i.grants;
   // The horizon runs to the end of a calendar year; the dividend projection
   // below needs to know where to stop, so it is worked out first.
   const end = `${Number(i.today.slice(0, 4)) + Math.round(i.horizonYears) + 1}-01-01`;
@@ -613,37 +594,36 @@ export const salaryOnly = (salary: number, regime?: TaxRegime) => grossToNet({ s
  */
 export type GrantInput = Omit<Grant, "priceAtGrant"> & { typedPrice: number | null };
 
-/** The performance band: the rating scales the bonus grants between these. */
-export const PERFORMANCE_STEPS = [0.75, 1, 1.25, 1.5];
-
-// ------------------------------------------------- the annual refresh, as a rule
+// --------------------------------------------- the annual refresh, year by year
 
 /**
- * A change to the annual award, from a year on.
+ * What the annual award was, or will be, in one year — when it is not the
+ * target.
  *
- * Not "the 2028 grant is worth X" but "**from** 2028 the annual grant is worth
- * X": a refresh that goes up stays up, and the year it changed is the thing
- * worth writing down. Saying it year by year would mean retyping the same
- * figure for every year that did not change, which is exactly the work this
- * replaces.
+ * A review does not hand out target × a step of a 75–150% band: the figure it
+ * lands on is close to free, and it is the figure in the letter that counts.
+ * So each year is its own number, starting from the target. And it is one year
+ * only: a 65,000 award this year says nothing about the next one, which goes
+ * back to the target until it is known. (The model before this said "from 2028
+ * it is X", a change that stayed — the right shape for a raise, the wrong one
+ * for an award that is decided again every year.)
  */
-export interface AnnualStep {
-  fromYear: number;
+export interface AnnualYear {
+  year: number;
   valueUsd: number;
 }
 
 /**
- * The annual refresh: one rule instead of one row per year.
+ * The annual refresh: one rule instead of one row per grant.
  *
- * Before this, every year of the annual grant was a row of its own, added by
- * hand, with the same dollar figure retyped and the same schedule re-picked.
- * Five years meant five rows that differed only in the date — and if the
- * horizon moved from three years to five, the last two simply were not there,
- * so the chart quietly showed a package that stopped.
+ * Before the rule, every year of the annual grant was a grant of its own, added
+ * by hand, with the schedule re-picked every time — and if the horizon moved
+ * from three years to five, the last two simply were not there, so the chart
+ * quietly showed a package that stopped.
  *
- * What is actually true is a rule: an award every year, on roughly the same
- * day, of roughly the same size, vesting the same way. The exceptions are the
- * years it changed, and those are `steps`.
+ * What repeats is the day, the vesting and the target of your level. What does
+ * not is the amount, and that is `byYear`: a table that starts from the target
+ * on every row and keeps the rows you changed.
  *
  * One-off awards — a welcome grant, a retention — are **not** this, and stay
  * rows of their own: they happened once, on a date, and no rule describes them.
@@ -654,25 +634,35 @@ export interface AnnualPlan {
   monthDay: string;
   /** the first year it is awarded */
   fromYear: number;
-  /** the award when no step says otherwise */
+  /** the target of your level: every year that is not in `byYear` is this */
   valueUsd: number;
   schedule: VestingSchedule;
   years: number;
   usePlanDates: boolean;
-  /** the years it changed, in any order: `annualValueFor` sorts them */
-  steps: AnnualStep[];
+  /** the years whose award is not the target, sorted by year */
+  byYear: AnnualYear[];
+}
+
+/** What the annual award is worth in a given year: its own figure, or the target. */
+export function annualValueFor(p: AnnualPlan, year: number): number {
+  return p.byYear.find((y) => y.year === year)?.valueUsd ?? p.valueUsd;
 }
 
 /**
- * What the annual award is worth in a given year: the last step that has
- * already begun, or the base if none has.
+ * Sets one year's award.
+ *
+ * Typing the target back drops the row instead of storing it: a year that says
+ * the same as the target is a year that follows it, so when the target moves —
+ * a promotion — the years nobody touched move with it, and a figure someone
+ * typed on purpose does not.
  */
-export function annualValueFor(p: AnnualPlan, year: number): number {
-  const valido = p.steps
-    .filter((s) => s.fromYear <= year)
-    .sort((a, b) => a.fromYear - b.fromYear)
-    .at(-1);
-  return valido ? valido.valueUsd : p.valueUsd;
+export function setAnnualYear(p: AnnualPlan, year: number, valueUsd: number): AnnualPlan {
+  const value = Number.isFinite(valueUsd) ? Math.max(0, valueUsd) : p.valueUsd;
+  const rest = p.byYear.filter((y) => y.year !== year);
+  return {
+    ...p,
+    byYear: value === p.valueUsd ? rest : [...rest, { year, valueUsd: value }].sort((a, b) => a.year - b.year),
+  };
 }
 
 /**
@@ -700,7 +690,6 @@ export function expandAnnual(p: AnnualPlan, untilYear: number): GrantInput[] {
       schedule: p.schedule,
       years: p.years,
       usePlanDates: p.usePlanDates,
-      performanceLinked: true,
       typedPrice: null,
     });
   }
@@ -717,16 +706,89 @@ export function initialAnnual(today: string, valueUsd = 10000): AnnualPlan {
     schedule: "quarterly",
     years: 3,
     usePlanDates: true,
-    steps: [],
+    byYear: [],
   };
 }
 
+const SCHEDULES: readonly VestingSchedule[] = ["annual", "30-30-40", "quarterly", "monthly"];
+const isYear = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 2000 && (v as number) <= 2100;
+const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0;
+
 /**
- * The one-off awards the tool opens with: the welcome grant, and nothing else.
+ * A saved annual plan, made safe to use — whatever version wrote it.
  *
- * It does not carry `performanceLinked`: a welcome grant is agreed when you are
- * hired and does not move with a review that has not happened.
+ * Field by field onto `base`, never spread whole: a save from before a field
+ * existed would hand it `undefined`, and on the ESPP tab that is what turned
+ * the page beige. Anything that is not the right kind of value keeps the base.
+ *
+ * Saves written before the table carry two things it replaced, and both are
+ * folded into it so that the numbers on screen do not move:
+ *
+ * - `steps`, "from year X the award is Y", a change that stayed. Each year
+ *   from `fromYear` to `untilYear` gets the value the steps gave it.
+ * - `performance`, a multiplier applied to every annual award. It is baked into
+ *   the same years, since there is no multiplier any more to apply it.
+ *
+ * Years past `untilYear` fall back to the target: the caller passes the end of
+ * the longest horizon the tool can show, so no year on screen is affected.
+ * Idempotent: a save already in the new shape comes out as it went in.
  */
+export function normaliseAnnual(
+  raw: unknown,
+  base: AnnualPlan,
+  opts: { untilYear: number; performance?: unknown }
+): AnnualPlan {
+  if (!raw || typeof raw !== "object") return base;
+  const r = raw as Record<string, unknown>;
+
+  const enabled = typeof r.enabled === "boolean" ? r.enabled : base.enabled;
+  const monthDay = typeof r.monthDay === "string" && /^\d{2}-\d{2}$/.test(r.monthDay) ? r.monthDay : base.monthDay;
+  const fromYear = isYear(r.fromYear) ? r.fromYear : base.fromYear;
+  const valueUsd = isAmount(r.valueUsd) ? r.valueUsd : base.valueUsd;
+  const schedule = SCHEDULES.includes(r.schedule as VestingSchedule) ? (r.schedule as VestingSchedule) : base.schedule;
+  const years = Number.isInteger(r.years) && (r.years as number) >= 1 ? (r.years as number) : base.years;
+  const usePlanDates = typeof r.usePlanDates === "boolean" ? r.usePlanDates : base.usePlanDates;
+
+  // A year typed twice keeps the later entry, as an edited list would.
+  const byYear = new Map<number, number>();
+  if (Array.isArray(r.byYear)) {
+    for (const e of r.byYear) {
+      if (e && typeof e === "object" && isYear(e.year) && isAmount(e.valueUsd)) byYear.set(e.year, e.valueUsd);
+    }
+  }
+
+  const steps = Array.isArray(r.steps)
+    ? r.steps.filter(
+        (s): s is { fromYear: number; valueUsd: number } =>
+          !!s && typeof s === "object" && isYear(s.fromYear) && isAmount(s.valueUsd)
+      )
+    : [];
+  const perf = typeof opts.performance === "number" && Number.isFinite(opts.performance) && opts.performance > 0
+    ? opts.performance
+    : 1;
+  if (steps.length || perf !== 1) {
+    const sorted = [...steps].sort((a, b) => a.fromYear - b.fromYear);
+    for (let year = fromYear; year <= opts.untilYear; year++) {
+      if (byYear.has(year)) continue;
+      const stepped = sorted.filter((s) => s.fromYear <= year).at(-1)?.valueUsd ?? valueUsd;
+      const value = stepped * perf;
+      if (value !== valueUsd) byYear.set(year, value);
+    }
+  }
+
+  return {
+    enabled,
+    monthDay,
+    fromYear,
+    valueUsd,
+    schedule,
+    years,
+    usePlanDates,
+    byYear: [...byYear].sort((a, b) => a[0] - b[0]).map(([year, v]) => ({ year, valueUsd: v })),
+  };
+}
+
+/** The one-off awards the tool opens with: the welcome grant, and nothing else. */
 export function initialOneOff(today: string, welcomeUsd = 20000): GrantInput[] {
   return [
     {
@@ -737,7 +799,6 @@ export function initialOneOff(today: string, welcomeUsd = 20000): GrantInput[] {
       schedule: "30-30-40",
       years: 3,
       usePlanDates: false,
-      performanceLinked: false,
       typedPrice: null,
     },
   ];

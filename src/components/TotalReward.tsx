@@ -57,7 +57,7 @@ interface Row {
 }
 
 export default function TotalReward() {
-  const { t, lang, regime, salary, bonusPct, setBonusPct, esppPct, esppChanges, grants, performance, horizonYears } =
+  const { t, lang, regime, salary, bonusPct, setBonusPct, esppPct, esppChanges, grants, horizonYears } =
     useStore();
   const today = todayISO();
   const [quote, setQuote] = useState<Quote | null>(null);
@@ -116,12 +116,11 @@ export default function TotalReward() {
           today: `${firstYear}-01-01`,
           horizonYears,
           calendar: VESTING_CALENDAR,
-          performance,
           dividends,
         },
         regime
       ),
-    [resolved, price, fx, salary, firstYear, horizonYears, regime, performance]
+    [resolved, price, fx, salary, firstYear, horizonYears, regime]
   );
 
   // What one share was worth as income. A vest already behind us is a fact:
@@ -240,7 +239,6 @@ export default function TotalReward() {
             <Line name={t.common.salary} value={eur0(salary, lang)} />
             <Line name={t.espp.contribution} value={esppPcts} />
             <Line name={t.rsu.grants} value={num(grants.length, lang, 0)} />
-            <Line name={t.rsu.performance} value={`${num(performance * 100, lang, 0)}%`} />
           </ul>
           <p className="hint" style={{ marginTop: 12 }}>
             {t.total.rsuNote}

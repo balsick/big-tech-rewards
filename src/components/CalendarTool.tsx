@@ -43,7 +43,6 @@ export default function CalendarTool() {
     esppPurchase,
     esppEnrolled,
     grants,
-    performance,
     horizonYears,
   } = useStore();
   const today = todayISO();
@@ -92,10 +91,10 @@ export default function CalendarTool() {
   const projection = useMemo(
     () =>
       project(
-        { grants: resolved, price, fxRate: fx, salary, today, horizonYears, calendar: VESTING_CALENDAR, performance, dividends },
+        { grants: resolved, price, fxRate: fx, salary, today, horizonYears, calendar: VESTING_CALENDAR, dividends },
         regime
       ),
-    [resolved, price, fx, salary, today, horizonYears, regime, performance]
+    [resolved, price, fx, salary, today, horizonYears, regime]
   );
 
   // The same two answers the ESPP tab is showing: which window, and when you
