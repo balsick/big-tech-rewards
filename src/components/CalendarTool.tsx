@@ -84,7 +84,7 @@ export default function CalendarTool() {
   const fx = quote?.eurusd ?? latest?.eurusd ?? 1;
 
   const resolved = useMemo<Grant[]>(
-    () => grants.map((g) => ({ ...g, priceAtGrant: g.typedPrice ?? fmvAt(g.date, quote)?.price ?? price })),
+    () => grants.map((g) => ({ ...g, priceAtGrant: g.typedPrice ?? fmvAt(g.priceDate ?? g.date, quote)?.price ?? price })),
     [grants, quote, price]
   );
 

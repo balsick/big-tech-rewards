@@ -180,14 +180,17 @@ export default function RsuTool() {
   const priceAtGrant = (
     g: GrantInput
   ): { price: number; on: string; typed: boolean; future: boolean; kind: "fmv" | "rolling" | "close" } => {
-    const future = g.date > today;
+    // The price day, not the grant day, decides: the annual award is priced
+    // on 2 November and dated the 20th (see `Grant.priceDate`).
+    const day = g.priceDate ?? g.date;
+    const future = day > today;
     if (g.typedPrice != null) return { price: g.typedPrice, on: "", typed: true, future, kind: "fmv" };
-    const f = fmvAt(g.date, quote);
+    const f = fmvAt(day, quote);
     if (f) {
-      const point = historyAt(g.date);
+      const point = historyAt(day);
       return {
         price: f.price,
-        on: f.kind === "rolling" ? (quote?.date ?? today) : (point?.date ?? g.date),
+        on: f.kind === "rolling" ? (quote?.date ?? today) : (point?.date ?? day),
         typed: false,
         future,
         kind: f.kind,
@@ -563,6 +566,20 @@ export default function RsuTool() {
                   </p>
                 </div>
 
+                {/* A day of its own because the plan uses one: the award is
+                    dated the 20th but its share count comes from the fair
+                    market value of the 2nd. */}
+                <div style={{ marginTop: 10 }}>
+                  <DateField
+                    label={t.rsu.annualPriceDay}
+                    value={`${annual.fromYear}-${annual.priceMonthDay}`}
+                    onChange={(v) => setAnnual((a) => ({ ...a, priceMonthDay: v.slice(5) }))}
+                  />
+                  <p className="hint" style={{ marginTop: 4 }}>
+                    {t.rsu.annualPriceDayHint}
+                  </p>
+                </div>
+
                 {annual.schedule === "quarterly" || annual.schedule === "monthly" ? (
                   <div style={{ marginTop: 10 }}>
                     <Check
@@ -649,7 +666,7 @@ export default function RsuTool() {
                               </button>
                             </>
                           ) : (
-                            t.rsu.receivedEstimate(usd(p.price, lang))
+                            t.rsu.receivedEstimate(usd(p.price, lang), dateShort(g.priceDate ?? g.date, lang))
                           )
                         }
                       />,

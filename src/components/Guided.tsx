@@ -191,7 +191,7 @@ export default function Guided({
       [
         ...initialOneOff(today, welcomeUsd),
         ...expandAnnual(initialAnnual(today, bonusUsd), year + ORIZZONTE),
-      ].map((g) => ({ ...g, priceAtGrant: priceAt(g.date) })),
+      ].map((g) => ({ ...g, priceAtGrant: priceAt(g.priceDate ?? g.date) })),
     // eslint-disable-next-line
     [welcomeUsd, bonusUsd, quote?.close, today, year]
   );

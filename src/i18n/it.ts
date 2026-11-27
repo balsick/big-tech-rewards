@@ -308,13 +308,17 @@ export const it = {
     annualFromHint: "il primo anno in cui è arrivata; può essere passato",
     annualDay: "Il giorno",
     annualDayHint: "conta il giorno e il mese: l'anno lo mette la regola",
+    annualPriceDay: "Il giorno del prezzo",
+    annualPriceDayHint:
+      "la media delle 20 sedute prima di questo giorno decide quante azioni ti danno: per l'assegnazione di novembre è il 2, non il 20",
     byYearTitle: "Anno per anno",
     byYearHint: "Ogni riga parte dal target. Cambia quelle che conosci: le altre lo seguono, anche quando lo cambi.",
     yearGranted: (date: string) => `assegnata il ${date}`,
     yearExpected: (date: string) => `prevista il ${date}`,
     yearReset: (target: string) => `torna al target (${target})`,
     receivedUnits: "Azioni ricevute",
-    receivedEstimate: (price: string) => `stimate a ${price}, la media delle 20 sedute prima: se la lettera dice altro, scrivi quelle`,
+    receivedEstimate: (price: string, day: string) =>
+      `stimate a ${price}, la media delle 20 sedute prima del ${day}: se la lettera dice altro, scrivi quelle`,
     receivedTyped: "dalla lettera",
     receivedReset: (n: string) => `torna alla stima (${n})`,
     removeGrant: "Rimuovi",

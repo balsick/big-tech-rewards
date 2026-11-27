@@ -311,13 +311,17 @@ export const en: Dict = {
     annualFromHint: "the first year it was awarded; it can be in the past",
     annualDay: "The day",
     annualDayHint: "the day and the month are what count: the rule supplies the year",
+    annualPriceDay: "The pricing day",
+    annualPriceDayHint:
+      "the mean of the 20 sessions before this day sets how many shares you get: for the November award it is the 2nd, not the 20th",
     byYearTitle: "Year by year",
     byYearHint: "Every row starts at the target. Change the ones you know: the others follow it, even when you change it.",
     yearGranted: (date: string) => `granted on ${date}`,
     yearExpected: (date: string) => `expected on ${date}`,
     yearReset: (target: string) => `back to the target (${target})`,
     receivedUnits: "Shares received",
-    receivedEstimate: (price: string) => `estimated at ${price}, the mean of the 20 sessions before: if the letter says otherwise, type that`,
+    receivedEstimate: (price: string, day: string) =>
+      `estimated at ${price}, the mean of the 20 sessions before ${day}: if the letter says otherwise, type that`,
     receivedTyped: "from the letter",
     receivedReset: (n: string) => `back to the estimate (${n})`,
     removeGrant: "Remove",

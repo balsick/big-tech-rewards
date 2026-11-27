@@ -1,8 +1,9 @@
 name: Refresh reference prices
 
-# The plan dates enter the committed history the day after they pass: six times
-# a year, on the 20th of February/May/August/November and the 1st of April and
-# October.
+# The plan dates enter the committed history the day after they pass: seven
+# times a year, on the 20th of February/May/August/November, the 1st of April
+# and October, and 2 November — the day the annual award is priced on, which
+# has to be in the history before the award itself is dated on the 20th.
 #
 # This job **commits**, it does not publish. It is not what triggers the deploy
 # (a GITHUB_TOKEN commit does not start other workflows, by design): the
@@ -23,6 +24,7 @@ on:
     # The 21st and the 2nd, so the close for the plan date always exists.
     - cron: "30 6 21 2,5,8,11 *"
     - cron: "30 6 2 4,10 *"
+    - cron: "30 6 3 11 *"
   workflow_dispatch:
 
 permissions:
