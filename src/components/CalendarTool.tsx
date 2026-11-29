@@ -40,6 +40,7 @@ export default function CalendarTool() {
     salary,
     esppPct,
     esppChanges,
+    esppSalaryLocks,
     esppPurchase,
     esppEnrolled,
     grants,
@@ -127,7 +128,13 @@ export default function CalendarTool() {
         salary,
         today,
         months,
-        espp: { pct: esppPct, changes: esppChanges, plan: ESPP_PLAN, priceAtStart: startPrice },
+        espp: {
+          pct: esppPct,
+          changes: esppChanges,
+          salaryLocks: esppSalaryLocks,
+          plan: ESPP_PLAN,
+          priceAtStart: startPrice,
+        },
         projection,
         price,
         fxRate: fx,
@@ -136,7 +143,21 @@ export default function CalendarTool() {
         holding: data.holding,
         events: data.events,
       }),
-    [salary, today, months, esppPct, esppChanges, startPrice, projection, price, fx, regime, fxContributionsFor, data]
+    [
+      salary,
+      today,
+      months,
+      esppPct,
+      esppChanges,
+      esppSalaryLocks,
+      startPrice,
+      projection,
+      price,
+      fx,
+      regime,
+      fxContributionsFor,
+      data,
+    ]
   );
   const skippedById = useMemo(
     () => new Map<string, Skipped["reason"]>(calendar.skipped.map((x) => [x.id, x.reason])),

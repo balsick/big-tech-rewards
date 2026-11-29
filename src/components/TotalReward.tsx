@@ -82,6 +82,7 @@ export default function TotalReward() {
     setBonusYears,
     esppPct,
     esppChanges,
+    esppSalaryLocks,
     grants,
     horizonYears,
   } = useStore();
@@ -184,6 +185,7 @@ export default function TotalReward() {
               salary,
               pct: esppPct,
               changes: esppChanges,
+              salaryLocks: esppSalaryLocks,
               year,
               plan: ESPP_PLAN,
               price,
@@ -194,7 +196,7 @@ export default function TotalReward() {
           ),
         ])
       ),
-    [years, salary, esppPct, esppChanges, price, fx, regime]
+    [years, salary, esppPct, esppChanges, esppSalaryLocks, price, fx, regime]
   );
   // "15% → 11%": the percentages in the order they apply, so the line reads
   // the same story the ESPP tab tells.

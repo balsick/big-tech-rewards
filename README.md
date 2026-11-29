@@ -64,6 +64,16 @@ because a hand-typed percentage is not another case — it is the slider's case
 typed worse. What the percentage cannot give you is the real amount: a window you
 joined halfway through, a month of unpaid leave, a cap in another currency.
 
+The salary has two jobs that stop agreeing the day you get a raise. The
+deduction is a percentage of the salary you had **when the window opened**, and
+the plan holds it there until the purchase: a raise halfway through leaves the
+deduction where it was, and only the next window opens on the new salary. The
+tax on the discount, instead, follows today's salary, because that is the income
+it stacks on. So next to the salary there is a **salary when the window
+opened**, typed per window: it drives that window's deduction — in the ESPP tab,
+the calendar and the total reward — and the windows after it go back to the
+salary.
+
 There is also the **$10,625 per period cap**, which is not a round number picked
 at random but the US tax limit: $25,000 a year of market value at grant, bought
 with $21,250 of contributions at a 15% discount. It starts to bite above roughly

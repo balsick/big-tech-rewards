@@ -1,10 +1,12 @@
 import { DEFAULT_REGIME, grossToNet, regimeForYear, type TaxRegime } from "./tax.ts";
 import {
+  esppSalaryFor,
   extraPayMonths,
   simulateEspp,
   windowContributions,
   type EsppChange,
   type EsppPlan,
+  type EsppSalaryLock,
 } from "./espp.ts";
 import {
   walkPosition,
@@ -83,6 +85,11 @@ export interface CalendarInput {
     pct: number;
     /** "from this month, this much": the same list the ESPP tab edits */
     changes?: EsppChange[];
+    /**
+     * The windows whose deductions run on the salary they opened with, not
+     * today's (`EsppSalaryLock`): the same list the ESPP tab edits.
+     */
+    salaryLocks?: EsppSalaryLock[];
     plan: EsppPlan;
     /** the reference price the lookback uses: the close on the day you joined */
     priceAtStart: number;
@@ -207,8 +214,12 @@ export function buildCalendar(i: CalendarInput): Calendar {
         // matches no payslip anyone receives. Counted over the WHOLE window,
         // including months the calendar does not show: otherwise the visible
         // ones would each carry more than the payslip does.
+        //
+        // And on the salary the window OPENED with, when it has one: a raise
+        // in the middle of a window does not move its deductions, it moves the
+        // next window's. The tax on the discount stays on today's salary.
         const window = windowContributions({
-          salary: i.salary,
+          salary: esppSalaryFor(i.salary, i.espp.salaryLocks, purchase),
           pct: i.espp.pct,
           changes: i.espp.changes,
           purchase,

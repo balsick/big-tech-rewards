@@ -217,8 +217,17 @@ export const it = {
     savedHintSteps: (parts: string[]) => `busta per busta: ${parts.join(", ")}, mensilità aggiuntive comprese`,
     onPayslips: (pct: string, n: number) => (n === 1 ? `${pct} su una busta` : `${pct} su ${n}`),
     saved: "Accantonato nel periodo",
-    savedHint: (pct: string, months: number) =>
-      `${pct} della RAL per ${months} mesi, mensilità aggiuntive incluse`,
+    savedHint: (pct: string, months: number, locked: boolean) =>
+      `${pct} della ${locked ? "RAL di inizio finestra" : "RAL"} per ${months} mesi, mensilità aggiuntive incluse`,
+    salaryForTax: "di oggi: decide lo scaglione in cui cade lo sconto",
+    salaryLocked: "RAL a inizio finestra",
+    salaryLockedSame: "uguale alla RAL: scrivila se è cambiata da quando la finestra è partita",
+    salaryLockedOn: "solo per questa finestra: la trattenuta si calcola su questa, le tasse sulla RAL di oggi",
+    salaryLockedReset: "Torna alla RAL di oggi",
+    salaryLockedWhy:
+      "Il piano calcola la trattenuta sulla RAL che avevi quando la finestra è partita, e la tiene ferma fino all’acquisto: se a metà finestra arriva un aumento, la percentuale resta applicata alla RAL vecchia e in busta esce la stessa cifra di prima. Si riallinea solo con la finestra dopo, che parte dalla RAL nuova.",
+    salaryLockedWhy2:
+      "Le tasse sullo sconto invece seguono la RAL di oggi, perché è su quella che lo sconto si somma. Questo valore vale per la finestra scelta qui sopra: il calendario e il total reward lo usano per la stessa finestra, e per quelle dopo tornano alla RAL.",
     savedManual: "scritto a mano: la percentuale non lo governa più",
     flatStock: "Prova al minimo",
     flatStockHint:

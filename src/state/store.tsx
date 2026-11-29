@@ -12,7 +12,7 @@ import {
 import { DICTIONARIES, initialLang, type Dict, type Lang } from "../i18n/index.ts";
 import { DEFAULT_REGIME, type TaxRegime } from "../lib/tax.ts";
 import { DEFAULT_BONUS_PCT, DEFAULT_ESPP_PCT, DEFAULT_SALARY } from "../lib/meta.ts";
-import type { EsppChange } from "../lib/espp.ts";
+import type { EsppChange, EsppSalaryLock } from "../lib/espp.ts";
 import type { BonusYear } from "../lib/bonus.ts";
 import {
   expandAnnual,
@@ -87,6 +87,14 @@ interface Store {
   esppChanges: EsppChange[];
   setEsppChanges: Dispatch<SetStateAction<EsppChange[]>>;
   /**
+   * The windows whose deductions run on the salary they opened with rather
+   * than today's: a raise in the middle of a window does not move them. Shared
+   * so the calendar and the total reward deduct what the ESPP tab says, and
+   * kept apart from `salary`, which stays the one the tax is worked out on.
+   */
+  esppSalaryLocks: EsppSalaryLock[];
+  setEsppSalaryLocks: Dispatch<SetStateAction<EsppSalaryLock[]>>;
+  /**
    * Which window you are buying in (its purchase day) and when you joined the
    * plan. Shared because the calendar has to read the same two answers: a
    * calendar whose ESPP numbers disagreed with the ESPP tab would be worse
@@ -146,6 +154,7 @@ export function Provider({ children }: { children: ReactNode }) {
   const [bonusYears, setBonusYears] = useState<BonusYear[]>([]);
   const [esppPct, setEsppPct] = useState(DEFAULT_ESPP_PCT);
   const [esppChanges, setEsppChanges] = useState<EsppChange[]>([]);
+  const [esppSalaryLocks, setEsppSalaryLocks] = useState<EsppSalaryLock[]>([]);
   const [esppPurchase, setEsppPurchase] = useState<string | null>(null);
   const [esppEnrolled, setEsppEnrolled] = useState<string | null>(null);
   const [oneOff, setOneOff] = useState<GrantInput[]>(() => initialOneOff(todayISO()));
@@ -215,6 +224,8 @@ export function Provider({ children }: { children: ReactNode }) {
       setEsppPct,
       esppChanges,
       setEsppChanges,
+      esppSalaryLocks,
+      setEsppSalaryLocks,
       esppPurchase,
       setEsppPurchase,
       esppEnrolled,
@@ -240,6 +251,7 @@ export function Provider({ children }: { children: ReactNode }) {
       bonusYears,
       esppPct,
       esppChanges,
+      esppSalaryLocks,
       esppPurchase,
       esppEnrolled,
       oneOff,

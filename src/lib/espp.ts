@@ -243,6 +243,70 @@ export function normaliseChanges(raw: unknown): EsppChange[] {
     .map(([from, pct]) => ({ from, pct }));
 }
 
+/**
+ * The salary a window's deductions are worked out on, when it is not today's.
+ *
+ * The plan does not take the percentage off whatever the payslip says that
+ * month: it takes it off the salary you had when the window **opened**, and
+ * holds it there until the purchase. A raise that lands halfway through leaves
+ * the deduction where it was — same euro, payslip after payslip — and only the
+ * next window, which opens on the new salary, catches up.
+ *
+ * So the salary has two jobs that stop agreeing the day it changes: what the
+ * deduction is a percentage of, and the bracket the discount is taxed in. The
+ * second is always today's salary, since that is the income the discount stacks
+ * on. The first is this, one figure per window, keyed by its purchase day: a
+ * lock belongs to the window it was typed for and cannot leak into the next
+ * one, which is exactly the window that should see the raise.
+ */
+export interface EsppSalaryLock {
+  /** the window, by its purchase day, ISO */
+  purchase: string;
+  /** the gross annual salary the window's percentage applies to */
+  salary: number;
+}
+
+/** The salary a window deducts from: its lock if it has one, today's otherwise. */
+export function esppSalaryFor(
+  salary: number,
+  locks: readonly EsppSalaryLock[] | undefined,
+  purchase: string
+): number {
+  const lock = (locks ?? []).find((l) => l.purchase === purchase);
+  return lock && Number.isFinite(lock.salary) && lock.salary >= 0 ? lock.salary : salary;
+}
+
+/**
+ * The locks read back from a save, rebuilt field by field like the changes
+ * (`normaliseChanges`): a save from before this field existed gets an empty
+ * list, an entry whose day is not a day or whose salary is not a number is
+ * dropped, and two locks on the same window keep the later one.
+ */
+export function normaliseSalaryLocks(raw: unknown): EsppSalaryLock[] {
+  if (!Array.isArray(raw)) return [];
+  const byWindow = new Map<string, number>();
+  for (const x of raw) {
+    if (!x || typeof x !== "object") continue;
+    const { purchase, salary } = x as Record<string, unknown>;
+    if (typeof purchase !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(purchase)) continue;
+    if (typeof salary !== "number" || !Number.isFinite(salary)) continue;
+    byWindow.set(purchase, Math.max(0, salary));
+  }
+  return [...byWindow]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([purchase, salary]) => ({ purchase, salary }));
+}
+
+/** The locks with this window's set to `salary`, or removed when it is `null`. */
+export function setSalaryLock(
+  locks: readonly EsppSalaryLock[],
+  purchase: string,
+  salary: number | null
+): EsppSalaryLock[] {
+  const rest = locks.filter((l) => l.purchase !== purchase);
+  return normaliseSalaryLocks(salary === null ? rest : [...rest, { purchase, salary }]);
+}
+
 const ymOf = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 
 /** The months a window deducts from: the `months` before the purchase month, oldest first. */
@@ -358,9 +422,12 @@ export function setStartPct(
  */
 export function esppDiscountForYear(
   i: {
+    /** today's salary: the bracket the discount is taxed in */
     salary: number;
     pct: number;
     changes?: readonly EsppChange[];
+    /** the windows whose deductions run on another salary (`EsppSalaryLock`) */
+    salaryLocks?: readonly EsppSalaryLock[];
     year: number;
     plan: EsppPlan;
     price: number;
@@ -372,11 +439,14 @@ export function esppDiscountForYear(
   if (!(i.price > 0) || !(i.fxRate > 0)) return 0;
   let sum = 0;
   for (const md of i.plan.purchaseDays ?? []) {
+    const purchase = `${i.year}-${md}`;
     const { total } = windowContributions({
-      salary: i.salary,
+      // What the window deducts from, which a raise in the middle does not
+      // move; the tax below stays on today's salary.
+      salary: esppSalaryFor(i.salary, i.salaryLocks, purchase),
       pct: i.pct,
       changes: i.changes,
-      purchase: `${i.year}-${md}`,
+      purchase,
       months: i.plan.months,
       payPeriods: i.payPeriods,
     });

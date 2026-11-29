@@ -10,17 +10,21 @@ import {
   ESPP_PLAN,
   defaultWindow,
   enrolmentDates,
+  esppSalaryFor,
   esppWindows,
   fxDayFor,
   guaranteedFloor,
   normaliseChanges,
+  normaliseSalaryLocks,
   pctFor,
+  setSalaryLock,
   setStartPct,
   simulateEspp,
   windowContributions,
   windowMonths,
   type EsppChange,
   type EsppPlan,
+  type EsppSalaryLock,
 } from "../lib/espp.ts";
 import { historyAt, liveFxRate, loadQuote, type Quote } from "../lib/prices.ts";
 import { regimeForYear } from "../lib/tax.ts";
@@ -48,6 +52,8 @@ interface EsppState {
    * existed does not look unsaved the moment the page loads.
    */
   changes?: EsppChange[];
+  /** the same rule as `changes`: written only when there is at least one */
+  salaryLocks?: EsppSalaryLock[];
   contribution: number | null;
   priceAtStart: number | null;
   priceAtPurchase: number | null;
@@ -66,6 +72,8 @@ export default function EsppTool() {
     setEsppPct: setPercent,
     esppChanges: changes,
     setEsppChanges: setChanges,
+    esppSalaryLocks: salaryLocks,
+    setEsppSalaryLocks: setSalaryLocks,
     esppPurchase,
     setEsppPurchase,
     esppEnrolled: enrolled,
@@ -124,6 +132,7 @@ export default function EsppTool() {
     if (typeof s0.salary === "number") setSalary(s0.salary);
     if (typeof s0.percent === "number") setPercent(s0.percent);
     if (Array.isArray(s0.changes)) setChanges(normaliseChanges(s0.changes));
+    if (Array.isArray(s0.salaryLocks)) setSalaryLocks(normaliseSalaryLocks(s0.salaryLocks));
     // A window from an old save only counts if the plan still offers it.
     const savedWindow = windows.find((w) => w.purchase === s0.purchase);
     if (savedWindow) setEsppPurchase(savedWindow.purchase);
@@ -140,7 +149,7 @@ export default function EsppTool() {
     ) {
       setEnrolled(s0.start);
     }
-  }, [s0, setSalary, setPercent, setChanges, setEsppPurchase, setEnrolled, windows, plan]);
+  }, [s0, setSalary, setPercent, setChanges, setSalaryLocks, setEsppPurchase, setEnrolled, windows, plan]);
   // The contribution follows the percentage until you overwrite it: two states
   // for one field would be two truths, so the computed one is the floor and the
   // typed one sits on top.
@@ -204,6 +213,20 @@ export default function EsppTool() {
   const endPrice = typedEndPrice ?? defaultEnd;
   const fx = typedFx ?? defaultFx;
 
+  // The salary the window deducts from, which is not always today's: the plan
+  // holds it at what you earned when the window opened, so a raise in the
+  // middle leaves the deduction where it was. Typed per window — the next one
+  // opens on the new salary — and only for the deduction: the tax on the
+  // discount stays on `salary`, the income it actually stacks on.
+  const lockedSalary = salaryLocks.find((l) => l.purchase === purchase)?.salary ?? null;
+  const esppSalary = esppSalaryFor(salary, salaryLocks, purchase);
+  const setLockedSalary = (v: number | null) => {
+    setSalaryLocks((ls) => setSalaryLock(ls, purchase, v));
+    // Like every edit to the percentages: a hand-typed total that no longer
+    // follows the salary it is a share of would hide the change just made.
+    setTypedContribution(null);
+  };
+
   // The window's payslips, each with its percentage. The months come from the
   // purchase day, like in the calendar, so the two cannot count a different
   // six months for the same purchase.
@@ -212,14 +235,14 @@ export default function EsppTool() {
   const win = useMemo(
     () =>
       windowContributions({
-        salary,
+        salary: esppSalary,
         pct: percent,
         changes,
         purchase,
         months: plan.months,
         payPeriods: storeRegime.payPeriods,
       }),
-    [salary, percent, changes, purchase, plan.months, storeRegime.payPeriods]
+    [esppSalary, percent, changes, purchase, plan.months, storeRegime.payPeriods]
   );
   // What the slider shows: the percentage of the window's first payslip,
   // which a change made in an earlier window may already have moved.
@@ -285,6 +308,7 @@ export default function EsppTool() {
     salary,
     percent,
     ...(changes.length ? { changes } : {}),
+    ...(salaryLocks.length ? { salaryLocks } : {}),
     contribution: typedContribution,
     priceAtStart: typedStartPrice,
     priceAtPurchase: typedEndPrice,
@@ -515,7 +539,7 @@ export default function EsppTool() {
                   ? t.espp.savedManual
                   : varies
                     ? t.espp.savedHintSteps(byPct.map(([p, n]) => t.espp.onPayslips(`${num(p, lang, 0)}%`, n)))
-                    : t.espp.savedHint(`${num(startPct, lang, 0)}%`, plan.months)
+                    : t.espp.savedHint(`${num(startPct, lang, 0)}%`, plan.months, lockedSalary !== null)
               }
             />
             {typedContribution !== null ? (
@@ -525,20 +549,47 @@ export default function EsppTool() {
             ) : null}
           </div>
 
-          <NumField
-            lang={lang}
-            label={t.common.salary}
-            suffix="€"
-            dec={0}
-            value={salary}
-            onChange={setSalary}
-            info={
-              <Info label={t.common.whatIsThis}>
-                <p>{t.common.salaryWhy}</p>
-                <p>{t.common.salaryWhy2}</p>
-              </Info>
-            }
-          />
+          {/* Two salaries, because they answer two questions: the bracket the
+              discount is taxed in (today's) and what the percentage is a share
+              of (the one the window opened with). They are the same number
+              until a raise lands in the middle of a window. */}
+          <div className="grid2 aligned">
+            <NumField
+              lang={lang}
+              label={t.common.salary}
+              suffix="€"
+              dec={0}
+              value={salary}
+              onChange={setSalary}
+              hint={t.espp.salaryForTax}
+              info={
+                <Info label={t.common.whatIsThis}>
+                  <p>{t.common.salaryWhy}</p>
+                  <p>{t.common.salaryWhy2}</p>
+                </Info>
+              }
+            />
+            <NumField
+              lang={lang}
+              label={t.espp.salaryLocked}
+              suffix="€"
+              dec={0}
+              value={esppSalary}
+              onChange={setLockedSalary}
+              hint={lockedSalary !== null ? t.espp.salaryLockedOn : t.espp.salaryLockedSame}
+              info={
+                <Info label={t.common.whatIsThis}>
+                  <p>{t.espp.salaryLockedWhy}</p>
+                  <p>{t.espp.salaryLockedWhy2}</p>
+                </Info>
+              }
+            />
+          </div>
+          {lockedSalary !== null ? (
+            <button className="btn link" type="button" onClick={() => setLockedSalary(null)}>
+              {t.espp.salaryLockedReset}
+            </button>
+          ) : null}
 
           <div className="grid2 aligned" style={{ marginTop: 18 }}>
             <NumField

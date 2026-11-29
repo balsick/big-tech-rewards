@@ -219,8 +219,17 @@ export const en: Dict = {
     savedHintSteps: (parts: string[]) => `payslip by payslip: ${parts.join(", ")}, extra months included`,
     onPayslips: (pct: string, n: number) => (n === 1 ? `${pct} on one payslip` : `${pct} on ${n}`),
     saved: "Set aside over the period",
-    savedHint: (pct: string, months: number) =>
-      `${pct} of gross salary for ${months} months, extra months included`,
+    savedHint: (pct: string, months: number, locked: boolean) =>
+      `${pct} of ${locked ? "the salary the window opened with" : "gross salary"} for ${months} months, extra months included`,
+    salaryForTax: "today’s: it sets the bracket the discount lands in",
+    salaryLocked: "Salary when the window opened",
+    salaryLockedSame: "same as the salary: type it if it has changed since the window opened",
+    salaryLockedOn: "this window only: the deduction is worked out on this, the tax on today’s salary",
+    salaryLockedReset: "Back to today’s salary",
+    salaryLockedWhy:
+      "The plan works the deduction out on the salary you had when the window opened, and holds it there until the purchase: if a raise lands halfway through, the percentage stays applied to the old salary and the payslip keeps showing the same deduction. It catches up only with the next window, which opens on the new salary.",
+    salaryLockedWhy2:
+      "The tax on the discount follows today’s salary instead, because that is the income the discount stacks on. This figure is for the window picked above: the calendar and the total reward use it for that window, and go back to the salary for the ones after it.",
     savedManual: "typed in by hand: the percentage no longer drives it",
     flatStock: "Try the floor",
     flatStockHint:
